@@ -7,10 +7,9 @@ import '../../features/auth/presentation/auth_providers.dart';
 import '../services/fcm_service.dart';
 import 'dialogs.dart';
 
-/// Wrap a signed-in shell: registers the device for push and shows foreground
-/// messages as an in-app banner (the system tray handles background ones).
 class PushBootstrap extends ConsumerStatefulWidget {
   const PushBootstrap({super.key, required this.child});
+
   final Widget child;
 
   @override
@@ -23,24 +22,50 @@ class _PushBootstrapState extends ConsumerState<PushBootstrap> {
   @override
   void initState() {
     super.initState();
+
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+
       final uid = ref.read(currentUidProvider);
-      if (uid == null || !mounted) return;
-      final fcm = ref.read(fcmServiceProvider);
-      try {
-        final status = await fcm.register(uid);
-        if (mounted) {
-          ref.read(notificationPermissionProvider.notifier).state = status;
-        }
-      } catch (_) {
-        // Push is best-effort; the in-app notification list still works.
+
+      if (uid == null) {
+        debugPrint('[FCM] Registration skipped: user not signed in');
+        return;
       }
-      _sub = fcm.foregroundMessages.listen((m) {
-        final n = m.notification;
-        if (n != null && mounted) {
-          showSnack(context, [n.title, n.body].whereType<String>().join(': '));
+
+      final fcm = ref.read(fcmServiceProvider);
+
+      // Register the foreground listener independently of token setup.
+      _sub = fcm.foregroundMessages.listen((message) {
+        if (!mounted) return;
+
+        final notification = message.notification;
+
+        if (notification != null) {
+          showSnack(
+            context,
+            [
+              notification.title,
+              notification.body,
+            ].whereType<String>().join(': '),
+          );
         }
       });
+
+      try {
+        debugPrint('[FCM] Registering device for signed-in user');
+
+        final status = await fcm.register(uid);
+
+        if (!mounted) return;
+
+        ref.read(notificationPermissionProvider.notifier).state = status;
+
+        debugPrint('[FCM] Registration completed: $status');
+      } catch (error, stackTrace) {
+        debugPrint('[FCM] REGISTRATION FAILED: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
     });
   }
 

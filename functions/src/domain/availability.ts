@@ -1,5 +1,5 @@
 import { AppSettings, LatLng } from './types';
-import { addMinutes, dayKeyOf, isoWeekday, workingWindow } from './time';
+import { addMinutes, dayKeyOf, isoWeekday, toZone, workingWindow } from './time';
 import { TravelTimeService } from './travel';
 import { overlaps } from './rules';
 
@@ -17,12 +17,14 @@ export interface Slot {
   start: Date;
   end: Date;
 }
-/** Admin-only relaxations. Overlap with another lesson can NEVER be overridden. */
+/** Admin-only relaxations; overlap override requires explicit instructor confirmation. */
 export interface Overrides {
   skipTravel?: boolean;
   skipBlocks?: boolean;
   skipHours?: boolean;
   skipNotice?: boolean;
+  skipOverlap?: boolean;
+  skipAlignment?: boolean;
 }
 
 export type RejectReason =
@@ -38,6 +40,9 @@ export type RejectReason =
 
 export type CheckResult = { ok: true } | { ok: false; reason: RejectReason };
 
+export const STUDENT_START_TIMES = ['07:00', '09:15', '11:30', '13:45', '16:00'] as const;
+export const STUDENT_LESSON_MINUTES = 120;
+
 export interface ScheduleContext {
   settings: AppSettings;
   now: Date;
@@ -46,6 +51,10 @@ export interface ScheduleContext {
   blocks: TimeBlock[];
   pickup: LatLng;
   travel: TravelTimeService;
+  /** Optional non-standard end time for an instructor booking. */
+  end?: Date;
+  /** Student requests must match the fixed five daily slots. */
+  studentStandardSlots?: boolean;
   overrides?: Overrides;
 }
 
@@ -77,7 +86,13 @@ export async function checkCandidate(ctx: ScheduleContext, start: Date): Promise
   const { settings, now } = ctx;
   const o = ctx.overrides ?? {};
   const zone = settings.timezone;
-  const end = addMinutes(start, settings.lessonDurationMinutes);
+  const end = ctx.end ?? addMinutes(start, ctx.studentStandardSlots ? STUDENT_LESSON_MINUTES : settings.lessonDurationMinutes);
+
+  if (ctx.studentStandardSlots) {
+    const local = toZone(start, zone);
+    if (!STUDENT_START_TIMES.includes(local.toFormat('HH:mm') as typeof STUDENT_START_TIMES[number]) ||
+        local.second !== 0 || local.millisecond !== 0) return fail('misaligned');
+  }
 
   if (start.getTime() <= now.getTime()) return fail('in_past');
 
@@ -92,12 +107,14 @@ export async function checkCandidate(ctx: ScheduleContext, start: Date): Promise
     if (!wh) return fail('outside_hours');
     const { open, close } = workingWindow(dateKey, zone, wh);
     if (start < open || end > close) return fail('outside_hours');
-    const offsetMin = (start.getTime() - open.getTime()) / 60_000;
-    if (offsetMin % settings.slotStepMinutes !== 0) return fail('misaligned');
+    if (!ctx.studentStandardSlots && !o.skipAlignment) {
+      const offsetMin = (start.getTime() - open.getTime()) / 60_000;
+      if (offsetMin % settings.slotStepMinutes !== 0) return fail('misaligned');
+    }
   }
 
   if (!o.skipBlocks && ctx.blocks.some((b) => overlaps(start, end, b.start, b.end))) return fail('blocked');
-  if (ctx.bookings.some((b) => overlaps(start, end, b.start, b.end))) return fail('overlap');
+  if (!o.skipOverlap && ctx.bookings.some((b) => overlaps(start, end, b.start, b.end))) return fail('overlap');
 
   if (!o.skipTravel) {
     const buffer = settings.travelBufferMinutes;
@@ -120,26 +137,26 @@ export async function checkCandidate(ctx: ScheduleContext, start: Date): Promise
   return { ok: true };
 }
 
-/** Every valid slot on [dateKey] (business-zone date). Only genuinely bookable slots are returned. */
+/** Only the five two-hour teaching slots can be requested by students. */
 export async function computeAvailableSlots(
   ctx: ScheduleContext,
   dateKey: string,
   opts: { stopAtFirst?: boolean } = {},
 ): Promise<Slot[]> {
-  const { settings } = ctx;
-  const wh = settings.workingHours[String(isoWeekday(dateKey, settings.timezone))];
+  const zone = ctx.settings.timezone;
+  const wh = ctx.settings.workingHours[String(isoWeekday(dateKey, zone))];
   if (!wh) return [];
-  const { open, close } = workingWindow(dateKey, settings.timezone, wh);
-  const memo: ScheduleContext = { ...ctx, travel: memoTravel(ctx.travel) };
+  const { open } = workingWindow(dateKey, zone, wh);
+  const memo: ScheduleContext = { ...ctx, studentStandardSlots: true, end: undefined, travel: memoTravel(ctx.travel) };
   const slots: Slot[] = [];
-  for (
-    let t = open;
-    addMinutes(t, settings.lessonDurationMinutes).getTime() <= close.getTime();
-    t = addMinutes(t, settings.slotStepMinutes)
-  ) {
-    const res = await checkCandidate(memo, t);
+  // Anchor to the instructor's local date, not the opening time or 30-min increments.
+  const day = toZone(open, zone).startOf('day');
+  for (const hm of STUDENT_START_TIMES) {
+    const [hour, minute] = hm.split(':').map(Number);
+    const start = day.set({ hour, minute }).toJSDate();
+    const res = await checkCandidate(memo, start);
     if (res.ok) {
-      slots.push({ start: t, end: addMinutes(t, settings.lessonDurationMinutes) });
+      slots.push({ start, end: addMinutes(start, STUDENT_LESSON_MINUTES) });
       if (opts.stopAtFirst) break;
     }
   }

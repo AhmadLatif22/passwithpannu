@@ -1,6 +1,7 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/errors/app_failure.dart';
@@ -62,6 +63,66 @@ class ProfilePage extends ConsumerWidget {
                       ),
                     ),
                   ],
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    label: const Text(
+                      'Request Account Deletion',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                    onPressed: () async {
+                      final confirmed = await confirmDialog(
+                        context,
+                        title: 'Request account deletion?',
+                        message:
+                        'You are requesting permanent deletion of your '
+                            'Pass With Pannu account and associated personal data. '
+                            'Some records may need to be retained where legally required. '
+                            'You will receive confirmation when deletion is completed.',
+                        confirmLabel: 'Request deletion',
+                        destructive: true,
+                      );
+
+                      if (!confirmed || !context.mounted) return;
+
+                      try {
+                        final callable = FirebaseFunctions.instanceFor(
+                          region: 'europe-west2',
+                        ).httpsCallable('requestAccountDeletion');
+
+                        final result = await callable.call();
+
+                        if (!context.mounted) return;
+
+                        final data = Map<String, dynamic>.from(result.data as Map);
+
+                        showSnack(
+                          context,
+                          data['alreadyRequested'] == true
+                              ? 'Your deletion request is already being processed.'
+                              : 'Your account deletion request has been submitted.',
+                        );
+                      } on FirebaseFunctionsException catch (error) {
+                        if (!context.mounted) return;
+
+                        showSnack(
+                          context,
+                          error.message ?? 'Unable to submit deletion request.',
+                          error: true,
+                        );
+                      } catch (_) {
+                        if (!context.mounted) return;
+
+                        showSnack(
+                          context,
+                          'Unable to submit deletion request. Please try again.',
+                          error: true,
+                        );
+                      }
+                    },
+                  ),
+
+                  const SizedBox(height: 12),
+
                   SecondaryButton(
                     label: 'Sign out',
                     icon: Icons.logout,

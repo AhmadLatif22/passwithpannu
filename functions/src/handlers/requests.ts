@@ -120,8 +120,8 @@ export const resolveBookingRequest = onCall({ secrets: [mapsKey] }, async (req) 
         travel,
         adminUid,
         overrides: bool(req.data, 'override')
-          ? { skipTravel: true, skipBlocks: true, skipHours: true, skipNotice: true }
-          : { skipNotice: true, skipHours: true },
+          ? { skipTravel: true, skipBlocks: true, skipHours: true, skipNotice: true, skipOverlap: true, skipAlignment: true }
+          : { skipNotice: true, skipAlignment: true },
       });
     }
 

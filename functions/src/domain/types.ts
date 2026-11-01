@@ -11,13 +11,22 @@ export type BookingStatus =
   | 'completed'
   | 'rejected';
 
-/** Statuses whose time slot is still occupied in the diary. */
-export const OCCUPYING_STATUSES: BookingStatus[] = [
-  'pending',
+/**
+ * Only instructor-approved, still-active lessons reserve diary time.
+ * Student booking requests ('pending'), declined ('rejected'), cancelled and
+ * completed lessons do NOT reserve a future slot.
+ * A request to cancel or change a confirmed lesson keeps holding its original
+ * time until the instructor actually approves that request.
+ */
+export const OCCUPYING_STATUSES: ReadonlyArray<BookingStatus> = [
   'confirmed',
   'changeRequested',
   'cancellationRequested',
 ];
+
+export function occupiesDiary(status: unknown): status is BookingStatus {
+  return OCCUPYING_STATUSES.some((s) => s === status);
+}
 
 export type RequestType = 'reschedule' | 'cancel';
 export type RequestStatus = 'pending' | 'approved' | 'rejected';

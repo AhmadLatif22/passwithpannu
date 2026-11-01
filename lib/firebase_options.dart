@@ -46,6 +46,7 @@ class DefaultFirebaseOptions {
     messagingSenderId: '989260063157',
     projectId: 'passwithpannu-b1b80',
     authDomain: 'passwithpannu-b1b80.firebaseapp.com',
+    databaseURL: 'https://passwithpannu-b1b80-default-rtdb.firebaseio.com',
     storageBucket: 'passwithpannu-b1b80.firebasestorage.app',
     measurementId: 'G-7NC8V8GN4T',
   );
@@ -55,30 +56,35 @@ class DefaultFirebaseOptions {
     appId: '1:989260063157:android:0e5a205ab8882bac8779fc',
     messagingSenderId: '989260063157',
     projectId: 'passwithpannu-b1b80',
+    databaseURL: 'https://passwithpannu-b1b80-default-rtdb.firebaseio.com',
     storageBucket: 'passwithpannu-b1b80.firebasestorage.app',
   );
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyD3Ojw684uNCedaK2_MDLufSRIDCON9KKw',
-    appId: '1:989260063157:ios:f25381f371d829f88779fc',
+    appId: '1:989260063157:ios:1dbfaf03a3e305288779fc',
     messagingSenderId: '989260063157',
     projectId: 'passwithpannu-b1b80',
+    databaseURL: 'https://passwithpannu-b1b80-default-rtdb.firebaseio.com',
     storageBucket: 'passwithpannu-b1b80.firebasestorage.app',
-    iosBundleId: 'com.passwithpannu.passWithPannu',
+    iosBundleId: 'com.passwithpannu.drivingschool',
   );
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyD3Ojw684uNCedaK2_MDLufSRIDCON9KKw',
     appId: '1:989260063157:ios:f25381f371d829f88779fc',
     messagingSenderId: '989260063157',
     projectId: 'passwithpannu-b1b80',
+    databaseURL: 'https://passwithpannu-b1b80-default-rtdb.firebaseio.com',
     storageBucket: 'passwithpannu-b1b80.firebasestorage.app',
     iosBundleId: 'com.passwithpannu.passWithPannu',
   );
+
   static const FirebaseOptions windows = FirebaseOptions(
     apiKey: 'AIzaSyAS_ShO154x55_gCrrY30aMDPY-jDLR_iA',
     appId: '1:989260063157:web:be34fa2c5dac897a8779fc',
     messagingSenderId: '989260063157',
     projectId: 'passwithpannu-b1b80',
     authDomain: 'passwithpannu-b1b80.firebaseapp.com',
+    databaseURL: 'https://passwithpannu-b1b80-default-rtdb.firebaseio.com',
     storageBucket: 'passwithpannu-b1b80.firebasestorage.app',
     measurementId: 'G-84GGJZJ33Z',
   );

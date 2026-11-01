@@ -5,6 +5,7 @@ import { db } from '../firebase';
 export type NotificationType =
   | 'booking_created'
   | 'booking_confirmed'
+  | 'booking_updated'
   | 'booking_rescheduled'
   | 'booking_cancelled'
   | 'request_created'

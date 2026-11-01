@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/firebase_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../core/widgets/app_card.dart';
@@ -52,41 +53,40 @@ class _Body extends ConsumerWidget {
   const _Body({required this.booking});
   final Booking booking;
 
-  Future<void> _decide(
-    BuildContext context,
-    WidgetRef ref,
-    bool approve,
-  ) async {
+  Future<void> _decide(BuildContext context, WidgetRef ref, bool approve) async {
     final ok = await confirmDialog(
       context,
       title: approve ? 'Approve this booking?' : 'Decline this booking?',
-      message:
-          '${booking.studentName} · ${DateTimeUtils.formatDateTime(booking.start)}\nThe student will be notified.',
+      message: '${booking.studentName} · ${DateTimeUtils.formatDateTime(booking.start)}\nThe student will be notified.',
       confirmLabel: approve ? 'Approve booking' : 'Decline request',
     );
     if (!ok || !context.mounted) return;
     await runAdminAction(
       context,
-      (_) => ref
-          .read(bookingRepositoryProvider)
-          .adminDecide(booking.id, approve: approve),
-      success: approve
-          ? 'Booking approved. Student notified.'
-          : 'Request declined. Student notified.',
+      (_) => ref.read(bookingRepositoryProvider).adminDecide(booking.id, approve: approve),
+      success: approve ? 'Booking approved. Student notified.' : 'Request declined. Student notified.',
     );
   }
 
   Future<void> _move(BuildContext context, WidgetRef ref) async {
-    final newStart = await pickBusinessDateTime(
+    final period = await pickLessonTimeRange(
       context,
-      initial: booking.start,
+      initialStart: booking.start,
+      initialEnd: booking.end,
+      functions: ref.read(functionsClientProvider),
+      pickup: PickupLocation(
+        address: booking.pickupAddress,
+        lat: booking.pickupLat,
+        lng: booking.pickupLng,
+      ),
+      excludeBookingId: booking.id,
     );
-    if (newStart == null || !context.mounted) return;
+    if (period == null || !context.mounted) return;
     final ok = await confirmDialog(
       context,
       title: 'Move this lesson?',
       message:
-          '${booking.studentName}\nFrom ${DateTimeUtils.formatDateTime(booking.start)}\nTo ${DateTimeUtils.formatDateTime(newStart)}\n\nThe student will be notified.',
+          '${booking.studentName}\nFrom ${DateTimeUtils.formatDateTime(booking.start)}\nTo ${DateTimeUtils.formatDateTime(period.start)} – ${DateTimeUtils.formatTime(period.end)}\n\nThe student will be notified.',
       confirmLabel: 'Move lesson',
     );
     if (!ok || !context.mounted) return;
@@ -94,7 +94,7 @@ class _Body extends ConsumerWidget {
       context,
       (o) => ref
           .read(bookingRepositoryProvider)
-          .adminReschedule(booking.id, newStart, override: o),
+          .adminReschedule(booking.id, period.start, newEnd: period.end, override: o),
       success: 'Lesson moved. The student has been notified.',
     );
   }
@@ -286,9 +286,7 @@ class _Body extends ConsumerWidget {
                 const SectionTitle('Pending Approval'),
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'The student has requested this date and time. Approve or decline the request; it is not yet confirmed.',
-                  ),
+                  child: Text('The student has requested this date and time. Approve or decline the request; it is not yet confirmed.'),
                 ),
                 Wrap(
                   spacing: AppSpacing.sm,

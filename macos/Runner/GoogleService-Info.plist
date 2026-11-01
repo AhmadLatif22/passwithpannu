@@ -26,5 +26,7 @@
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
 	<string>1:989260063157:ios:f25381f371d829f88779fc</string>
+	<key>DATABASE_URL</key>
+	<string>https://passwithpannu-b1b80-default-rtdb.firebaseio.com</string>
 </dict>
 </plist>

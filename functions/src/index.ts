@@ -1,13 +1,14 @@
 
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { REGION } from './config';
+export { requestAccountDeletion } from './handlers/account_deletion';
 
 setGlobalOptions({
   region: REGION,
   maxInstances: 10,
 });
 
-export { getAvailableSlots, getAvailableDates } from './handlers/availability';
+export { getAvailableSlots, getAvailableDates, getInstructorAvailableSlots, getRescheduleAvailableSlots } from './handlers/availability';
 
 export {
   createBooking,
@@ -35,5 +36,5 @@ export { sendLessonReminders } from './handlers/reminders';
 export { inviteStudent } from './handlers/invitations';
 
 export { acceptStudentTerms } from './handlers/terms';
-passwitgh
+
 export { reverseGeocodePickup } from './handlers/reverse_geocode';

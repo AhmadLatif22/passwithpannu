@@ -56,12 +56,14 @@ class BookingRepository {
     required String studentId,
     required LessonType lessonType,
     required DateTime start,
+    required DateTime end,
     required PickupLocation pickup,
     bool override = false,
   }) => _fn.call('adminCreateBooking', {
     'studentId': studentId,
     'lessonType': lessonType.name,
     'startIso': start.toUtc().toIso8601String(),
+    'endIso': end.toUtc().toIso8601String(),
     'pickupAddress': pickup.address,
     'pickupLatitude': pickup.lat,
     'pickupLongitude': pickup.lng,
@@ -71,10 +73,12 @@ class BookingRepository {
   Future<void> adminReschedule(
     String bookingId,
     DateTime newStart, {
+    DateTime? newEnd,
     bool override = false,
   }) => _fn.call('adminRescheduleBooking', {
     'bookingId': bookingId,
     'newStartIso': newStart.toUtc().toIso8601String(),
+    if (newEnd != null) 'newEndIso': newEnd.toUtc().toIso8601String(),
     'override': override,
   });
 

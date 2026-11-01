@@ -2,6 +2,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase';
+
 import {
   TERMS_VERSION,
   TERMS_TEXT,
@@ -47,49 +48,53 @@ export const acceptStudentTerms = onCall(async (req) => {
     if (!userSnap.exists || userSnap.get('role') !== 'student') {
       throw new HttpsError(
         'permission-denied',
-        'An instructor invitation is required.',
+        'A valid student profile is required.',
       );
     }
 
-    const profileEmail = userSnap.get('email') as string | undefined;
+    const profileEmail = userSnap.get('email');
     const authEmail = req.auth?.token.email;
 
     if (
-      !profileEmail ||
-      !authEmail ||
-      profileEmail.toLowerCase() !== authEmail.toLowerCase()
+      typeof profileEmail !== 'string' ||
+      typeof authEmail !== 'string' ||
+      profileEmail.trim().toLowerCase() !==
+        authEmail.trim().toLowerCase()
     ) {
       throw new HttpsError(
         'permission-denied',
-        'Account email does not match the invitation.',
+        'The authenticated email does not match the student profile.',
       );
     }
 
-    // Prevent activation of previously suspended accounts.
-    if (acceptanceSnap.exists && userSnap.get('isActive') !== true) {
+    const isActive = userSnap.get('isActive') === true;
+
+    const invitationStatus = userSnap.get('invitationStatus');
+    const invitedBy = userSnap.get('invitedBy');
+
+    const isPendingInvitation =
+      !isActive &&
+      !acceptanceSnap.exists &&
+      userSnap.get('termsAccepted') !== true &&
+      userSnap.get('termsVersion') == null &&
+      ['invited', 'sent'].includes(invitationStatus) &&
+      typeof invitedBy === 'string' &&
+      invitedBy.trim().length > 0;
+
+    // An inactive existing account cannot reactivate itself.
+    if (!isActive && !isPendingInvitation) {
       throw new HttpsError(
         'permission-denied',
-        'This account is currently inactive.',
+        'This account is inactive. Please contact your instructor.',
       );
     }
 
+    const acceptedAt = acceptanceSnap.exists
+      ? acceptanceSnap.get('acceptedAt')
+      : FieldValue.serverTimestamp();
+
+    // Keep the exact accepted document as an immutable record.
     if (!acceptanceSnap.exists) {
-      const invitationStatus = userSnap.get('invitationStatus');
-      const invitedBy = userSnap.get('invitedBy');
-
-      if (
-        userSnap.get('isActive') !== false ||
-        !['invited', 'sent'].includes(invitationStatus) ||
-        typeof invitedBy !== 'string' ||
-        invitedBy.trim().length === 0
-      ) {
-        throw new HttpsError(
-          'permission-denied',
-          'A valid instructor invitation is required.',
-        );
-      }
-
-      // Preserve the exact version of the accepted agreement.
       tx.create(acceptanceRef, {
         uid,
         version: TERMS_VERSION,
@@ -104,20 +109,24 @@ export const acceptStudentTerms = onCall(async (req) => {
       });
     }
 
-    // Activate the student after the agreement is recorded.
-    tx.update(userRef, {
-      isActive: true,
+    const profileUpdate: Record<string, unknown> = {
       termsAccepted: true,
       termsVersion: TERMS_VERSION,
-      termsAcceptedAt: acceptanceSnap.exists
-        ? acceptanceSnap.get('acceptedAt')
-        : FieldValue.serverTimestamp(),
-      invitationStatus: 'active',
-      activatedAt:
-        userSnap.get('activatedAt') ??
-        FieldValue.serverTimestamp(),
+      termsAcceptedAt: acceptedAt,
       updatedAt: FieldValue.serverTimestamp(),
-    });
+    };
+
+    // Activation only applies to a verified first-time invitation.
+    if (isPendingInvitation) {
+      profileUpdate.isActive = true;
+      profileUpdate.invitationStatus = 'active';
+      profileUpdate.activatedAt =
+        userSnap.get('activatedAt') ??
+        FieldValue.serverTimestamp();
+    }
+
+    // For existing active students, never change account status.
+    tx.update(userRef, profileUpdate);
   });
 
   return {

@@ -1,7 +1,7 @@
 import { Firestore, Query, Timestamp, Transaction } from 'firebase-admin/firestore';
 import { BusyBooking, TimeBlock } from '../domain/availability';
 import { dayBounds } from '../domain/time';
-import { BookingStatus, OCCUPYING_STATUSES } from '../domain/types';
+import { occupiesDiary } from '../domain/types';
 
 export interface ScheduleSnapshot {
   bookings: BusyBooking[];
@@ -9,7 +9,10 @@ export interface ScheduleSnapshot {
 }
 
 /**
- * Reads everything that can occupy [dateKey]. Pass [tx] to read inside a transaction.
+ * Reads only active, instructor-approved bookings and availability blocks for [dateKey].
+ * Pending, rejected, cancelled and completed records remain in Firestore for history,
+ * but are excluded from both overlap and travel-time checks.
+ * Pass [tx] to read inside a transaction.
  * Queries use a single field each, so no composite indexes are needed.
  */
 export async function readSchedule(
@@ -27,7 +30,7 @@ export async function readSchedule(
   ]);
 
   const bookings: BusyBooking[] = bSnap.docs
-    .filter((d) => d.id !== excludeBookingId && OCCUPYING_STATUSES.includes(d.get('status') as BookingStatus))
+    .filter((d) => d.id !== excludeBookingId && occupiesDiary(d.get('status')))
     .map((d) => ({
       id: d.id,
       start: (d.get('startDateTime') as Timestamp).toDate(),

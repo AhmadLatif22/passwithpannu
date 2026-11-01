@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -5,38 +7,106 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'firebase_providers.dart';
 
-/// Registers this device's FCM token under users/{uid}/devices/{token} and
-/// exposes foreground messages. Skipped on web (admin web uses live Firestore
-/// streams for its badges; web push needs a VAPID key + service worker).
 class FcmService {
   FcmService(this._messaging, this._db);
+
   final FirebaseMessaging _messaging;
   final FirebaseFirestore _db;
 
   String? _registeredUid;
   String? _token;
+  StreamSubscription<String>? _tokenSubscription;
 
-  /// Asks for permission, then stores the token. Returns the authorization status.
   Future<AuthorizationStatus> register(String uid) async {
     if (kIsWeb) return AuthorizationStatus.notDetermined;
-    final settings = await _messaging.requestPermission();
+
+    debugPrint('[FCM] Starting registration for $defaultTargetPlatform');
+
+    final settings = await _messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    debugPrint('[FCM] Permission: ${settings.authorizationStatus}');
+
     final granted =
         settings.authorizationStatus == AuthorizationStatus.authorized ||
         settings.authorizationStatus == AuthorizationStatus.provisional;
-    if (!granted) return settings.authorizationStatus;
+
+    if (!granted) {
+      debugPrint('[FCM] Notification permission not granted');
+      return settings.authorizationStatus;
+    }
 
     _registeredUid = uid;
+
+    // On iOS, Firebase Messaging must wait for APNs registration.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      String? apnsToken;
+
+      for (var attempt = 1; attempt <= 20; attempt++) {
+        apnsToken = await _messaging.getAPNSToken();
+
+        if (apnsToken != null && apnsToken.isNotEmpty) {
+          debugPrint('[FCM] APNs token received');
+          break;
+        }
+
+        debugPrint('[FCM] Waiting for APNs token ($attempt/20)');
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+
+      if (apnsToken == null || apnsToken.isEmpty) {
+        throw StateError(
+          'iOS APNs token unavailable after 20 attempts. '
+          'Check Apple notification registration and iOS configuration.',
+        );
+      }
+    }
+
     final token = await _messaging.getToken();
-    if (token != null) await _save(uid, token);
-    _messaging.onTokenRefresh.listen((t) {
-      final u = _registeredUid;
-      if (u != null) _save(u, t);
-    });
+
+    if (token == null || token.isEmpty) {
+      throw StateError('[FCM] Firebase returned an empty FCM token');
+    }
+
+    debugPrint('[FCM] FCM token received (${token.length} characters)');
+
+    await _save(uid, token);
+    debugPrint('[FCM] Device token saved successfully');
+
+    // Create only one token refresh listener per service instance.
+    _tokenSubscription ??= _messaging.onTokenRefresh.listen(
+      (newToken) async {
+        final currentUid = _registeredUid;
+
+        if (currentUid == null || newToken.isEmpty) return;
+
+        try {
+          final previousToken = _token;
+          await _save(currentUid, newToken);
+
+          if (previousToken != null && previousToken != newToken) {
+            await _deleteToken(currentUid, previousToken);
+          }
+
+          debugPrint('[FCM] Refreshed token saved');
+        } catch (error, stackTrace) {
+          debugPrint('[FCM] Token refresh failed: $error');
+          debugPrintStack(stackTrace: stackTrace);
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('[FCM] Token refresh stream error: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      },
+    );
+
     return settings.authorizationStatus;
   }
 
   Future<void> _save(String uid, String token) async {
-    _token = token;
     await _db
         .collection('users')
         .doc(uid)
@@ -47,35 +117,54 @@ class FcmService {
           'platform': defaultTargetPlatform.name,
           'updatedAt': FieldValue.serverTimestamp(),
         });
+
+    _token = token;
   }
 
-  /// Call BEFORE signing out so a signed-out phone stops receiving someone's reminders.
+  Future<void> _deleteToken(String uid, String token) {
+    return _db
+        .collection('users')
+        .doc(uid)
+        .collection('devices')
+        .doc(token)
+        .delete();
+  }
+
   Future<void> unregister(String uid) async {
-    final token = _token ?? await _messaging.getToken();
+    final token = _token;
+
     _registeredUid = null;
+    _token = null;
+
     if (token == null || kIsWeb) return;
+
     try {
-      await _db
-          .collection('users')
-          .doc(uid)
-          .collection('devices')
-          .doc(token)
-          .delete();
-    } catch (_) {}
+      await _deleteToken(uid, token);
+      debugPrint('[FCM] Device token removed on sign-out');
+    } catch (error) {
+      debugPrint('[FCM] Failed to remove device token: $error');
+    }
   }
 
-  Stream<RemoteMessage> get foregroundMessages =>
-      kIsWeb ? const Stream.empty() : FirebaseMessaging.onMessage;
+  void dispose() {
+    _tokenSubscription?.cancel();
+  }
+
+  Stream<RemoteMessage> get foregroundMessages => kIsWeb
+      ? const Stream<RemoteMessage>.empty()
+      : FirebaseMessaging.onMessage;
 }
 
-final fcmServiceProvider = Provider<FcmService>(
-  (ref) => FcmService(
+final fcmServiceProvider = Provider<FcmService>((ref) {
+  final service = FcmService(
     ref.watch(firebaseMessagingProvider),
     ref.watch(firestoreProvider),
-  ),
-);
+  );
 
-/// Result of the permission prompt, so the profile page can explain a denial.
+  ref.onDispose(service.dispose);
+  return service;
+});
+
 final notificationPermissionProvider = StateProvider<AuthorizationStatus?>(
   (_) => null,
 );

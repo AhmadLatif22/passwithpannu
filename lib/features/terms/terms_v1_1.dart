@@ -45,7 +45,7 @@ All block bookings must be paid in full before or at the start of the first less
 Block Booking Validity
 Block bookings are normally expected to be completed within approximately five weeks. However, Pass With Pannu provides students with an extended validity period of 2 calendar months from the date of purchase to complete their prepaid lessons.
 Students are responsible for arranging and attending their lessons within this period, subject to instructor availability.
-Unused lesson hours remaining after the 90-day validity period will normally expire and will not be refundable, except where required by law or where Pass With Pannu agrees otherwise due to exceptional circumstances.
+Unused lesson hours remaining after the 2-calendar-month validity period will normally expire and will not be refundable, except where required by law or where Pass With Pannu agrees otherwise due to exceptional circumstances.
 Where Pass With Pannu is unable to provide reasonable opportunities for the student to complete their prepaid lessons within the validity period, an appropriate extension or refund will be offered.
 Block Booking Refunds
 Students may request a refund for unused block booking hours before the expiry date.
@@ -171,7 +171,7 @@ I understand the following key requirements:
 
 • At least 48 hours’ notice is required for lesson cancellations or rescheduling.
 • All lesson payments must be completed before the lesson begins unless an alternative arrangement has been agreed.
-• Block bookings should normally be used within five weeks, with an extended validity period of 90 days from purchase, subject to the extension and refund provisions above.
+• Block bookings should normally be used within five weeks, with an extended validity period of 2 calendar months from purchase, subject to the extension and refund provisions above.
 • A valid driving licence must be carried to every lesson.
 • A valid DVLA check code must be provided before the first lesson.
 • A 20-metre eyesight check must be completed before the first lesson.

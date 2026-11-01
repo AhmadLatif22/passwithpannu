@@ -59,3 +59,28 @@ final availableDatesProvider = FutureProvider.autoDispose
           .watch(availabilityRepositoryProvider)
           .dates(month: q.month, pickup: q.pickup),
     );
+
+/// Moving an existing booking: fetch student-only standard slots, with that
+/// booking excluded from conflict calculations by the server.
+class RescheduleSlotQuery {
+  const RescheduleSlotQuery(this.bookingId, this.dateKey);
+  final String bookingId;
+  final String dateKey;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RescheduleSlotQuery &&
+      other.bookingId == bookingId &&
+      other.dateKey == dateKey;
+
+  @override
+  int get hashCode => Object.hash(bookingId, dateKey);
+}
+
+final rescheduleAvailableSlotsProvider = FutureProvider.autoDispose
+    .family<List<Slot>, RescheduleSlotQuery>(
+      (ref, q) => ref.watch(availabilityRepositoryProvider).rescheduleSlots(
+        bookingId: q.bookingId,
+        dateKey: q.dateKey,
+      ),
+    );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/firebase_providers.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../availability/domain/slot.dart';
@@ -34,7 +35,7 @@ class _CreateLesson extends ConsumerStatefulWidget {
 class _CreateLessonState extends ConsumerState<_CreateLesson> {
   String? _studentId;
   LessonType _type = LessonType.manual;
-  DateTime? _start;
+  LessonTimeRange? _period;
   PickupLocation? _pickup;
   bool _busy = false;
 
@@ -53,7 +54,8 @@ class _CreateLessonState extends ConsumerState<_CreateLesson> {
           .adminCreate(
             studentId: _studentId!,
             lessonType: _type,
-            start: _start!,
+            start: _period!.start,
+            end: _period!.end,
             pickup: _pickup!,
             override: override,
           ),
@@ -70,7 +72,7 @@ class _CreateLessonState extends ConsumerState<_CreateLesson> {
   @override
   Widget build(BuildContext context) {
     final students = ref.watch(adminStudentsProvider).valueOrNull ?? const [];
-    final ready = _studentId != null && _start != null && _pickup != null;
+    final ready = _studentId != null && _period != null && _pickup != null;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
@@ -111,27 +113,42 @@ class _CreateLessonState extends ConsumerState<_CreateLesson> {
             onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
           const SizedBox(height: 14),
+          PickupAutocompleteField(
+            onSelected: (location) => setState(() {
+              _pickup = location;
+              _period = null; // Recheck availability when pickup changes.
+            }),
+          ),
+          const SizedBox(height: 14),
           OutlinedButton.icon(
-            onPressed: _busy
+            onPressed: _busy || _pickup == null
                 ? null
                 : () async {
-                    final d = await pickBusinessDateTime(
+                    final period = await pickLessonTimeRange(
                       context,
-                      initial: _start,
+                      initialStart: _period?.start,
+                      initialEnd: _period?.end,
+                      functions: ref.read(functionsClientProvider),
+                      pickup: _pickup!,
                     );
-                    if (d != null) setState(() => _start = d);
+                    if (period != null) setState(() => _period = period);
                   },
             icon: const Icon(Icons.event_outlined),
             label: Text(
-              _start == null
-                  ? 'Choose date & time'
-                  : '${DateTimeUtils.formatLongDate(_start!)} · ${DateTimeUtils.formatRange(_start!, _start!.add(const Duration(hours: 2)))}',
+              _period == null
+                  ? (_pickup == null
+                      ? 'Select pickup first to check available slots'
+                      : 'Choose date and available lesson time')
+                  : '${DateTimeUtils.formatLongDate(_period!.start)} · ${DateTimeUtils.formatRange(_period!.start, _period!.end)}',
             ),
           ),
-          const SizedBox(height: 14),
-          PickupAutocompleteField(
-            onSelected: (l) => setState(() => _pickup = l),
-          ),
+          if (_period != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Tap to choose an available standard slot or enter a custom time. Custom times can trigger a conflict warning.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: AppSpacing.lg),
           PrimaryButton(
             label: 'Create lesson',

@@ -138,8 +138,9 @@ describe('availability engine', () => {
     expect(starts).not.toContain('10:00');
     expect(starts).not.toContain('12:00');
     expect(starts).not.toContain('12:30');
-    expect(starts).toContain('13:00');
+    expect(starts).toContain('13:45');
     expect(starts).toContain('16:00'); // last slot ending 18:00
     expect(starts).not.toContain('16:30');
+    expect(starts.every(s => ['07:00', '09:15', '11:30', '13:45', '16:00'].includes(s))).toBe(true);
   });
 });
