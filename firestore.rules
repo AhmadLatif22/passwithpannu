@@ -63,6 +63,14 @@ service cloud.firestore {
       }
     }
 
+    match /account_deletion_requests/{uid} {
+      allow read, write: if false;
+    }
+
+    match /retained_business_records/{recordId} {
+      allow read, write: if false;
+    }
+
     // ---- bookings: read-only to clients ----------------------------------
     match /bookings/{bookingId} {
       allow read: if isAdmin() || (signedIn() && resource.data.studentId == request.auth.uid);
@@ -99,6 +107,32 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
       allow create, delete: if false; // created by Cloud Functions
     }
+
+        // ---- driving tests: admin creates/edits; the student can read their own.
+        // Reminders are sent by the scheduled function (Admin SDK, bypasses rules).
+            match /drivingTests/{testId} {
+                  allow read: if isAdmin() || (signedIn() && resource.data.studentId == request.auth.uid);
+                  allow create: if isAdmin()
+                    && request.resource.data.keys().hasOnly([
+                      'studentId', 'studentEmail', 'studentName',
+                      'testCentre', 'testAt', 'pickupAt',
+                      'status', 'createdAt'
+                    ])
+                    && request.resource.data.studentId is string
+                    && request.resource.data.testCentre is string
+                    && request.resource.data.testAt is timestamp
+                    && request.resource.data.pickupAt is timestamp
+                    && request.resource.data.status == 'scheduled';
+                  allow update, delete: if isAdmin();
+                }
+
+                // ---- announcements: every signed-in user can read; nobody writes from the client.
+                // Publishing/removing happens only in the admin-only Cloud Functions.
+                match /announcements/{announcementId} {
+                  allow read: if signedIn();
+                  allow write: if false;
+                }
+
 
     // ---- server-only collections ------------------------------------------
     match /travel_cache/{id} { allow read, write: if false; }

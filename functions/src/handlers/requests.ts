@@ -8,6 +8,7 @@ import { BookingStatus, RequestType } from '../domain/types';
 import { createTravelService } from '../travel/providers';
 import { loadSettings } from '../services/settings';
 import { notifyAdmins, notifyUser } from '../services/notify';
+import { assertAccountNotDeleting } from '../services/account_deletion_guard';
 import { appError, bool, enumOf, isoDate, optStr, requireAdmin, requireAuth, str } from './common';
 import { planMove } from './bookings';
 
@@ -37,6 +38,7 @@ export const createBookingRequest = onCall(async (req) => {
   const reqRef = db.collection('booking_requests').doc();
 
   const info = await db.runTransaction(async (tx) => {
+    await assertAccountNotDeleting(uid, tx);
     const snap = await tx.get(bookingRef);
     if (!snap.exists || snap.get('studentId') !== uid) throw appError('not-found', 'booking_not_found', 'Booking not found.');
     const b = snap.data()!;

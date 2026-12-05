@@ -3,6 +3,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { DateTime } from 'luxon';
 import { db } from '../firebase';
 import { notifyUser } from '../services/notify';
+import { drivingTestReminder, studentNameFor } from '../services/driving_test';
 
 const ZONE = 'Europe/London';
 
@@ -65,12 +66,16 @@ export const sendLessonReminders = onSchedule(
         return true;
       });
       if (!claimed) continue;
-      const testTime = DateTime.fromMillis(start, { zone: ZONE }).toFormat('h:mm a');
-      const pickup = doc.get('pickupAt') as Timestamp | undefined;
-      const pickupTime = pickup ? DateTime.fromMillis(pickup.toMillis(), { zone: ZONE }).toFormat('h:mm a') : 'Please confirm with your instructor';
-      await notifyUser(doc.get('studentId') as string, {
-        title: 'Driving test reminder for tomorrow',
-        body: `Your driving test is at ${testTime}. Agreed pickup time: ${pickupTime}. Pickup: ${doc.get('pickupAddress') || 'Confirm with your instructor'}. Bring your provisional driving licence.`,
+      const studentId = doc.get('studentId') as string;
+      const msg = drivingTestReminder({
+        name: await studentNameFor(studentId, doc.get('studentName')),
+        testAtMs: start,
+        testCentre: doc.get('testCentre'),
+        when: 'tomorrow',
+      });
+      await notifyUser(studentId, {
+        title: msg.title,
+        body: msg.body,
         type: 'reminder',
       });
     }

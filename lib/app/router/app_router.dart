@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/admin/account_deletions/account_deletion_admin_page.dart';
+import '../../features/admin/announcements/announcements_admin_page.dart';
 import '../../features/admin/availability/availability_page.dart';
 import '../../features/admin/bookings/admin_booking_detail_page.dart';
 import '../../features/admin/bookings/admin_bookings_page.dart';
@@ -112,9 +114,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       // and check whether an acceptance record exists.
       final isPendingInvitation =
           !p.isActive &&
-          !p.termsAccepted &&
-          p.termsVersion == null &&
-          (p.invitationStatus == 'invited' || p.invitationStatus == 'sent');
+              !p.termsAccepted &&
+              p.termsVersion == null &&
+              (p.invitationStatus == 'invited' || p.invitationStatus == 'sent');
 
       // 5. Inactive existing students must not be
       // redirected to Terms acceptance.
@@ -335,6 +337,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/admin/availability',
             builder: (_, __) => const AvailabilityPage(),
+          ),
+
+          GoRoute(
+            path: '/admin/account-deletions',
+            builder: (_, __) => const AccountDeletionAdminPage(),
+          ),
+
+          GoRoute(
+            path: '/admin/announcements',
+            builder: (_, __) => const AnnouncementsAdminPage(),
           ),
 
           // Settings

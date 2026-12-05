@@ -19,11 +19,15 @@ class PickupAutocompleteField extends ConsumerStatefulWidget {
     this.initial,
     this.recent = const [],
     this.onCleared,
+    this.label = 'Pickup address',
+    this.hint = 'Start typing your street or postcode',
   });
   final ValueChanged<PickupLocation> onSelected;
   final VoidCallback? onCleared;
   final PickupLocation? initial;
   final List<PickupLocation> recent;
+  final String label;
+  final String hint;
 
   @override
   ConsumerState<PickupAutocompleteField> createState() =>
@@ -89,7 +93,7 @@ class _PickupAutocompleteFieldState
     }
     _debounce = Timer(
       const Duration(milliseconds: 350),
-      () => _search(text.trim()),
+          () => _search(text.trim()),
     );
   }
 
@@ -163,21 +167,21 @@ class _PickupAutocompleteFieldState
           onChanged: _onChanged,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            labelText: 'Pickup address',
-            hintText: 'Start typing your street or postcode',
+            labelText: widget.label,
+            hintText: widget.hint,
             prefixIcon: const Icon(Icons.place_outlined),
             suffixIcon: _loading
                 ? const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
+              padding: EdgeInsets.all(14),
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
                 : (_selected != null
-                      ? const Icon(Icons.check_circle, color: AppColors.success)
-                      : null),
+                ? const Icon(Icons.check_circle, color: AppColors.success)
+                : null),
           ),
         ),
         if (_error != null)

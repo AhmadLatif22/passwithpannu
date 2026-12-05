@@ -28,9 +28,9 @@ List<Booking> _forDay(List<Booking> all, DateTime day) {
 }
 
 List<AvailabilityBlock> _blocksForDay(
-  List<AvailabilityBlock> blocks,
-  DateTime day,
-) {
+    List<AvailabilityBlock> blocks,
+    DateTime day,
+    ) {
   final start = DateTimeUtils.startOfBusinessDay(day.year, day.month, day.day);
   final next = DateTime(day.year, day.month, day.day + 1);
   final end = DateTimeUtils.startOfBusinessDay(next.year, next.month, next.day);
@@ -43,7 +43,7 @@ class DiaryPage extends ConsumerWidget {
   String _title(DiaryState s) => switch (s.mode) {
     DiaryMode.day => DateTimeUtils.formatPlainShort(s.date),
     DiaryMode.week =>
-      '${DateTimeUtils.formatPlainShort(s.weekStart)} – ${DateTimeUtils.formatPlainShort(DateTime(s.weekStart.year, s.weekStart.month, s.weekStart.day + 6))}',
+    '${DateTimeUtils.formatPlainShort(s.weekStart)} – ${DateTimeUtils.formatPlainShort(DateTime(s.weekStart.year, s.weekStart.month, s.weekStart.day + 6))}',
     DiaryMode.month => DateTimeUtils.formatMonthYear(s.date),
   };
 
@@ -52,8 +52,7 @@ class DiaryPage extends ConsumerWidget {
     final state = ref.watch(diaryControllerProvider);
     final ctrl = ref.read(diaryControllerProvider.notifier);
     final bookings = ref.watch(adminBookingsProvider);
-    final blocks =
-        ref.watch(blocksProvider).valueOrNull ?? const <AvailabilityBlock>[];
+    final blocks = ref.watch(diaryBlocksProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Diary')),
@@ -145,26 +144,39 @@ class _BlockTile extends StatelessWidget {
   final AvailabilityBlock block;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(AppSpacing.sm + 2),
-    decoration: BoxDecoration(
-      color: AppColors.surfaceHigh,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      border: Border.all(color: AppColors.outline),
-    ),
-    child: Row(
-      children: [
-        const Icon(Icons.block, size: 18, color: AppColors.textMuted),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            'Blocked ${DateTimeUtils.formatRange(block.start, block.end)}${block.reason.isEmpty ? '' : ' · ${block.reason}'}',
-            style: Theme.of(context).textTheme.bodyMedium,
+  Widget build(BuildContext context) {
+    // Time the instructor blocked is shown in red; driving tests stay neutral.
+    final red = !block.isDrivingTest;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.sm + 2),
+      decoration: BoxDecoration(
+        color: red ? AppColors.error.withValues(alpha: 0.12) : AppColors.surfaceHigh,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: red ? AppColors.error : AppColors.outline),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            block.isDrivingTest ? Icons.flag_outlined : Icons.block,
+            size: 18,
+            color: red ? AppColors.error : AppColors.textMuted,
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              block.isDrivingTest
+                  ? '${block.reason}\nPickup and diary blocked ${DateTimeUtils.formatRange(block.start, block.end)}'
+                  : 'Blocked ${DateTimeUtils.formatRange(block.start, block.end)}${block.reason.isEmpty ? '' : ' · ${block.reason}'}',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: red ? AppColors.error : null,
+                fontWeight: red ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _DayView extends StatelessWidget {
@@ -291,14 +303,30 @@ class _WeekView extends StatelessWidget {
                                     margin: const EdgeInsets.only(bottom: 6),
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: AppColors.surfaceHigh,
+                                      color: b.isDrivingTest
+                                          ? AppColors.surfaceHigh
+                                          : AppColors.error.withValues(
+                                        alpha: 0.14,
+                                      ),
                                       borderRadius: BorderRadius.circular(
                                         AppRadius.sm,
                                       ),
+                                      border: b.isDrivingTest
+                                          ? null
+                                          : Border.all(color: AppColors.error),
                                     ),
                                     child: Text(
-                                      'Blocked${b.reason.isEmpty ? '' : '\n${b.reason}'}',
-                                      style: t.bodySmall,
+                                      b.isDrivingTest
+                                          ? b.reason
+                                          : 'Blocked${b.reason.isEmpty ? '' : '\n${b.reason}'}',
+                                      style: t.bodySmall?.copyWith(
+                                        color: b.isDrivingTest
+                                            ? null
+                                            : AppColors.error,
+                                        fontWeight: b.isDrivingTest
+                                            ? null
+                                            : FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 if (items.isEmpty && bl.isEmpty)
@@ -336,7 +364,7 @@ class _WeekView extends StatelessWidget {
                                         ),
                                         child: Column(
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                          CrossAxisAlignment.start,
                                           children: [
                                             Text(
                                               DateTimeUtils.formatRange(
@@ -403,62 +431,170 @@ class _MonthView extends ConsumerWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
-          child: MonthGrid(
-            month: month,
-            cellHeight: 76,
-            dayBuilder: (day) {
-              final count = _forDay(all, day).length;
-              final blocked = _blocksForDay(blocks, day).isNotEmpty;
-              final isToday = day == today;
-              return InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.sm),
-                onTap: () =>
-                    ref.read(diaryControllerProvider.notifier).goToDay(day),
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: AppColors.black,
+          child: Column(
+            children: [
+              MonthGrid(
+                month: month,
+                cellHeight: 76,
+                dayBuilder: (day) {
+                  final count = _forDay(all, day).length;
+                  final dayBlocks = _blocksForDay(blocks, day);
+                  // Red = time the instructor blocked. A driving test only gets a flag.
+                  final blocked = dayBlocks.any((b) => !b.isDrivingTest);
+                  final hasTest = dayBlocks.any((b) => b.isDrivingTest);
+                  final isToday = day == today;
+                  return InkWell(
                     borderRadius: BorderRadius.circular(AppRadius.sm),
-                    border: Border.all(
-                      color: isToday ? AppColors.accent : AppColors.outline,
-                      width: isToday ? 1.6 : 1,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${day.day}', style: t.titleSmall),
-                      const Spacer(),
-                      if (count > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '$count lesson${count == 1 ? '' : 's'}',
-                            style: t.bodySmall?.copyWith(
-                              color: Colors.white,
-                              fontSize: 11,
-                            ),
-                          ),
-                        )
-                      else if (blocked)
-                        Text(
-                          'Blocked',
-                          style: t.bodySmall?.copyWith(fontSize: 11),
+                    onTap: () =>
+                        ref.read(diaryControllerProvider.notifier).goToDay(day),
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: blocked
+                            ? AppColors.error.withValues(alpha: 0.14)
+                            : AppColors.black,
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                        border: Border.all(
+                          color: blocked
+                              ? AppColors.error
+                              : (isToday ? AppColors.accent : AppColors.outline),
+                          width: (blocked || isToday) ? 1.6 : 1,
                         ),
-                    ],
-                  ),
-                ),
-              );
-            },
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                '${day.day}',
+                                style: t.titleSmall?.copyWith(
+                                  color: blocked ? AppColors.error : null,
+                                ),
+                              ),
+                              const Spacer(),
+                              if (hasTest)
+                                const Icon(
+                                  Icons.flag_outlined,
+                                  size: 13,
+                                  color: AppColors.textMuted,
+                                ),
+                            ],
+                          ),
+                          const Spacer(),
+                          if (count > 0)
+                            _LessonCount(count)
+                          else if (blocked)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Blocked',
+                                style: t.bodySmall?.copyWith(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const _MonthLegend(),
+            ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Lesson count for a month cell. It always fits: narrow phone cells show just the
+/// number, wider cells show "3 lessons", and the pill scales down rather than overflow.
+class _LessonCount extends StatelessWidget {
+  const _LessonCount(this.count);
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final compact = constraints.maxWidth < 70;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              compact ? '$count' : '$count lesson${count == 1 ? '' : 's'}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _MonthLegend extends StatelessWidget {
+  const _MonthLegend();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall;
+    Widget item(Widget mark, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [mark, const SizedBox(width: 6), Text(label, style: style)],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 6,
+        children: [
+          item(
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Text(
+                '3',
+                style: TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            ),
+            'Lessons that day',
+          ),
+          item(
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(color: AppColors.error),
+              ),
+            ),
+            'Blocked by instructor',
+          ),
+          item(
+            const Icon(Icons.flag_outlined, size: 14, color: AppColors.textMuted),
+            'Driving test',
+          ),
+        ],
       ),
     );
   }

@@ -6,6 +6,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../availability/domain/slot.dart';
 import '../../../availability/presentation/availability_providers.dart';
+import '../../../auth/presentation/auth_providers.dart';
 import '../../../availability/presentation/pickup_field.dart';
 import '../booking_providers.dart';
 import 'booking_flow_controller.dart';
@@ -27,6 +28,10 @@ class _StepPickupState extends ConsumerState<StepPickup> {
   LatLng? _pendingPoint;
   int _requestId = 0;
 
+  /// The saved home address is offered as the default only once per visit, so
+  /// clearing the field on purpose is never undone.
+  bool _homeHandled = false;
+
   @override
   void dispose() {
     _requestId++;
@@ -35,6 +40,7 @@ class _StepPickupState extends ConsumerState<StepPickup> {
   }
 
   Future<void> _chooseOnMap(LatLng point) async {
+    _homeHandled = true;
     final id = ++_requestId;
     // Clear any previously confirmed location so Next cannot proceed on old coordinates.
     ref.read(bookingFlowProvider.notifier).clearPickup();
@@ -59,12 +65,13 @@ class _StepPickupState extends ConsumerState<StepPickup> {
         _resolving = false;
         _pendingPoint = null;
         _mapError =
-            'Could not identify this address. Try a nearby point or use search.';
+        'Could not identify this address. Try a nearby point or use search.';
       });
     }
   }
 
   void _chooseFromSearch(PickupLocation location) {
+    _homeHandled = true;
     _requestId++;
     setState(() {
       _pendingPoint = null;
@@ -94,9 +101,33 @@ class _StepPickupState extends ConsumerState<StepPickup> {
             lng: b.pickupLng,
           ),
     ].take(3).toList();
+
+    // Saved home address (set by the instructor or the student in Profile): the
+    // default pickup, even before the first lesson.
+    final user = ref.watch(currentUserProvider).valueOrNull;
+    final home = (user != null && user.hasHomeAddress)
+        ? PickupLocation(
+      address: user.homeAddress!,
+      lat: user.homeLat!,
+      lng: user.homeLng!,
+    )
+        : null;
+    if (pickup != null) _homeHandled = true;
+    if (home != null && pickup == null && !_homeHandled) {
+      _homeHandled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _chooseFromSearch(home);
+      });
+    }
+    final quickPicks = <PickupLocation>[
+      if (home != null) home,
+      ...recent.where(
+            (r) => home == null || r.address.trim().toLowerCase() != home.address.trim().toLowerCase(),
+      ),
+    ];
     final position =
         _pendingPoint ??
-        (pickup == null ? _derby : LatLng(pickup.lat, pickup.lng));
+            (pickup == null ? _derby : LatLng(pickup.lat, pickup.lng));
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -108,15 +139,47 @@ class _StepPickupState extends ConsumerState<StepPickup> {
           style: t.bodyMedium,
         ),
         const SizedBox(height: AppSpacing.lg),
+        if (quickPicks.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final l in quickPicks)
+                ChoiceChip(
+                  avatar: Icon(
+                    l == home ? Icons.home_outlined : Icons.history,
+                    size: 16,
+                  ),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: Text(
+                      l == home ? 'Home · ${l.address}' : l.address,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  selected: pickup == l,
+                  onSelected: (_) => _chooseFromSearch(l),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         PickupAutocompleteField(
           initial: pickup,
-          recent: recent,
           onSelected: _chooseFromSearch,
           onCleared: () {
+            _homeHandled = true;
             _requestId++;
             ref.read(bookingFlowProvider.notifier).clearPickup();
           },
         ),
+        if (home != null && pickup == home) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Using your saved home address. Search or drop a pin to use a different address for this lesson.',
+            style: t.bodySmall,
+          ),
+        ],
         const SizedBox(height: 20),
         ClipRRect(
           borderRadius: BorderRadius.circular(16),

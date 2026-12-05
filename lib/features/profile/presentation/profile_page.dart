@@ -16,6 +16,7 @@ import '../../../core/widgets/secondary_button.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 import 'package:go_router/go_router.dart';
+import 'my_home_address_dialog.dart';
 
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
@@ -76,7 +77,6 @@ class ProfilePage extends ConsumerWidget {
                         message:
                         'You are requesting permanent deletion of your '
                             'Pass With Pannu account and associated personal data. '
-                            'Some records may need to be retained where legally required. '
                             'You will receive confirmation when deletion is completed.',
                         confirmLabel: 'Request deletion',
                         destructive: true,
@@ -131,7 +131,7 @@ class ProfilePage extends ConsumerWidget {
                         context,
                         title: 'Sign out?',
                         message:
-                            'You’ll need to sign in again to manage your lessons.',
+                        'You’ll need to sign in again to manage your lessons.',
                         confirmLabel: 'Sign out',
                         cancelLabel: 'Stay signed in',
                       );
@@ -222,6 +222,8 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             ),
             validator: Validators.optionalPhone,
           ),
+          const SizedBox(height: 14),
+          _HomeAddressTile(user: widget.user),
           const SizedBox(height: 18),
           PrimaryButton(
             label: 'Save changes',
@@ -229,6 +231,33 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             onPressed: _save,
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Shows the saved home address (the default pickup) and opens the editor on tap.
+class _HomeAddressTile extends StatelessWidget {
+  const _HomeAddressTile({required this.user});
+  final AppUser user;
+
+  @override
+  Widget build(BuildContext context) {
+    final has = user.hasHomeAddress;
+    return InkWell(
+      onTap: () => showMyHomeAddressDialog(context, user: user),
+      child: InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Home address',
+          prefixIcon: Icon(Icons.home_outlined),
+          suffixIcon: Icon(Icons.edit_outlined),
+          helperText: 'Your default pickup address when booking a lesson.',
+        ),
+        child: Text(
+          has ? user.homeAddress! : 'Not set. Tap to add',
+          style: has ? null : const TextStyle(color: AppColors.textMuted),
+        ),
       ),
     );
   }

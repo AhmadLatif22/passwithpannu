@@ -1,4 +1,3 @@
-
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { getAuth } from 'firebase-admin/auth';
@@ -6,7 +5,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 
 import { db } from '../firebase';
 import { REGION } from '../config';
-import { requireAdmin, str, optStr } from './common';
+import { requireAdmin, str, optStr, latLng } from './common';
 
 const resendApiKey = defineSecret('RESEND_API_KEY');
 
@@ -30,7 +29,7 @@ export const inviteStudent = onCall(
   {
     region: REGION,
     secrets: [resendApiKey],
-    maxInstances: 10,
+    maxInstances: 2,
   },
   async (request) => {
     // 1. Only authorized instructors can send invitations.
@@ -44,6 +43,15 @@ export const inviteStudent = onCall(
     const phone = optStr(request.data, 'phone', 30) ?? '';
 
     const lessonType = str(request.data, 'lessonType', 20);
+
+    // Optional home address (picked from address search, so it has coordinates). It is
+    // used as the default pickup location when the instructor books this student.
+    const homeAddress = optStr(request.data, 'homeAddress', 300);
+    let home: Record<string, unknown> = {};
+    if (homeAddress) {
+      const c = latLng(request.data, 'homeLatitude', 'homeLongitude');
+      home = { homeAddress, homeLatitude: c.lat, homeLongitude: c.lng };
+    }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new HttpsError(
@@ -108,6 +116,7 @@ export const inviteStudent = onCall(
         email,
         phone,
         lessonType,
+        ...home,
         role: 'student',
         isActive: false,
         invitationStatus: 'invited',

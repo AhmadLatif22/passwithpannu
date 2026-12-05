@@ -11,7 +11,8 @@ export type NotificationType =
   | 'request_created'
   | 'request_approved'
   | 'request_rejected'
-  | 'reminder';
+  | 'reminder'
+  | 'announcement';
 
 export interface Notice {
   title: string;

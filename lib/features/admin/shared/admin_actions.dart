@@ -11,10 +11,10 @@ import '../../../core/widgets/dialogs.dart';
 /// Runs an admin scheduling action. If the server reports a conflict the instructor is allowed to
 /// override (travel, blocked time, working hours, or overlap) asks for confirmation.
 Future<bool> runAdminAction(
-  BuildContext context,
-  Future<void> Function(bool override) action, {
-  String? success,
-}) async {
+    BuildContext context,
+    Future<void> Function(bool override) action, {
+      String? success,
+    }) async {
   try {
     await action(false);
   } on AppFailure catch (e) {
@@ -27,7 +27,7 @@ Future<bool> runAdminAction(
       context,
       title: 'Scheduling warning',
       message:
-          '${e.message}\n\nAs the instructor you can override this. Continue anyway?',
+      '${e.message}\n\nAs the instructor you can override this. Continue anyway?',
       confirmLabel: 'Override',
       cancelLabel: 'Go back',
       destructive: true,
@@ -46,9 +46,9 @@ Future<bool> runAdminAction(
 
 /// Picks a business-time date + time and returns it as a UTC instant.
 Future<DateTime?> pickBusinessDateTime(
-  BuildContext context, {
-  DateTime? initial,
-}) async {
+    BuildContext context, {
+      DateTime? initial,
+    }) async {
   final base = initial != null
       ? DateTimeUtils.toBusiness(initial)
       : DateTimeUtils.toBusiness(DateTime.now().add(const Duration(days: 1)));
@@ -121,13 +121,13 @@ const _unavailableReasonLabels = <String, String>{
 /// Custom time is always offered as an admin-only flexible scheduling path:
 /// its conflicts are checked (and may be explicitly overridden) on save.
 Future<LessonTimeRange?> pickLessonTimeRange(
-  BuildContext context, {
-  DateTime? initialStart,
-  DateTime? initialEnd,
-  required FunctionsClient functions,
-  required PickupLocation pickup,
-  String? excludeBookingId,
-}) async {
+    BuildContext context, {
+      DateTime? initialStart,
+      DateTime? initialEnd,
+      required FunctionsClient functions,
+      required PickupLocation pickup,
+      String? excludeBookingId,
+    }) async {
   final today = DateTimeUtils.todayBusiness();
   final earliest = today.subtract(const Duration(days: 1));
   final latest = today.add(const Duration(days: 400));
@@ -177,7 +177,7 @@ Future<LessonTimeRange?> pickLessonTimeRange(
       final slot = Map<String, dynamic>.from(item);
       final id = slot['slotId'];
       if (id is! String ||
-          !_standardAdminSlots.any((standard) => standard.id == id) ||
+          !standardAdminSlots.any((standard) => standard.id == id) ||
           available.containsKey(id)) {
         throw const FormatException('Invalid standard slot identifier.');
       }
@@ -199,7 +199,7 @@ Future<LessonTimeRange?> pickLessonTimeRange(
       final diagnostic = Map<String, dynamic>.from(item);
       final id = diagnostic['slotId'];
       if (id is! String ||
-          !_standardAdminSlots.any((standard) => standard.id == id)) {
+          !standardAdminSlots.any((standard) => standard.id == id)) {
         throw const FormatException('Invalid slot diagnostics.');
       }
       if (diagnostic['available'] == true) {
@@ -277,11 +277,11 @@ Future<LessonTimeRange?> pickLessonTimeRange(
                               padding: EdgeInsets.symmetric(vertical: 12),
                               child: Text('No standard slots available on this date.'),
                             ),
-                          for (final preset in _standardAdminSlots)
+                          for (final preset in standardAdminSlots)
                             if (available.containsKey(preset.id))
                               ListTile(
                                 contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
+                                const EdgeInsets.symmetric(horizontal: 8),
                                 dense: true,
                                 leading: const Icon(Icons.schedule_outlined),
                                 title: Text(preset.label),
@@ -295,7 +295,7 @@ Future<LessonTimeRange?> pickLessonTimeRange(
                                     ? const Icon(Icons.check_circle_outline)
                                     : const Icon(Icons.chevron_right),
                                 onTap: () => Navigator.of(dialogContext).pop(
-                                  _standardAdminSlots.indexOf(preset),
+                                  standardAdminSlots.indexOf(preset),
                                 ),
                               ),
                           Align(
@@ -320,7 +320,7 @@ Future<LessonTimeRange?> pickLessonTimeRange(
                     subtitle: const Text('Enter any start and finish time'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(dialogContext).pop(
-                      _standardAdminSlots.length,
+                      standardAdminSlots.length,
                     ),
                   ),
                 ],
@@ -338,8 +338,8 @@ Future<LessonTimeRange?> pickLessonTimeRange(
     );
 
     if (choice == null || !context.mounted) return null;
-    if (choice < _standardAdminSlots.length) {
-      final preset = _standardAdminSlots[choice];
+    if (choice < standardAdminSlots.length) {
+      final preset = standardAdminSlots[choice];
       final start = DateTimeUtils.fromBusinessParts(
         date.year, date.month, date.day, preset.hour, preset.minute,
       );
@@ -358,7 +358,7 @@ Future<LessonTimeRange?> pickLessonTimeRange(
 }
 
 /// Slots are in Europe/London local time, NOT device-local time.
-const _standardAdminSlots = <({String id, int hour, int minute, String label})>[
+const standardAdminSlots = <({String id, int hour, int minute, String label})>[
   (id: '07:00', hour: 7, minute: 0, label: '7:00 AM – 9:00 AM'),
   (id: '09:15', hour: 9, minute: 15, label: '9:15 AM – 11:15 AM'),
   (id: '11:30', hour: 11, minute: 30, label: '11:30 AM – 1:30 PM'),
@@ -367,12 +367,12 @@ const _standardAdminSlots = <({String id, int hour, int minute, String label})>[
 ];
 
 bool _isSelectedSlot(
-  DateTime? initialStart,
-  DateTime? initialEnd,
-  DateTime date,
-  int hour,
-  int minute,
-) {
+    DateTime? initialStart,
+    DateTime? initialEnd,
+    DateTime date,
+    int hour,
+    int minute,
+    ) {
   if (initialStart == null || initialEnd == null) return false;
   final local = DateTimeUtils.toBusiness(initialStart);
   return local.year == date.year &&
@@ -384,11 +384,11 @@ bool _isSelectedSlot(
 }
 
 Future<LessonTimeRange?> _pickCustomLessonTime(
-  BuildContext context, {
-  required DateTime date,
-  DateTime? initialStart,
-  DateTime? initialEnd,
-}) async {
+    BuildContext context, {
+      required DateTime date,
+      DateTime? initialStart,
+      DateTime? initialEnd,
+    }) async {
   final previousStart = initialStart == null
       ? null
       : DateTimeUtils.toBusiness(initialStart);

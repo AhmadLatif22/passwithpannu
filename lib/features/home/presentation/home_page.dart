@@ -8,6 +8,7 @@ import 'package:pass_with_pannu/core/widgets/app_card.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../core/widgets/async_value_view.dart';
 import '../../../core/widgets/lesson_card.dart';
+import '../../announcements/presentation/announcement_banner.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../bookings/domain/booking.dart';
 import '../../bookings/presentation/booking_providers.dart';
@@ -109,6 +110,8 @@ class HomePage extends ConsumerWidget {
                         style: TextStyle(color: _muted, fontSize: 14),
                       ),
                       const SizedBox(height: 24),
+                      // Admin announcements (nothing is shown when there are none).
+                      const AnnouncementBanner(),
                       // The provided video banner is kept exactly as it is.
                       const HomeVideoBanner(),
                       const SizedBox(height: 27),
@@ -209,7 +212,7 @@ class _FeaturedLesson extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () =>
-            b == null ? context.go('/book') : context.push('/lesson/${b.id}'),
+        b == null ? context.go('/book') : context.push('/lesson/${b.id}'),
         child: Container(
           decoration: const BoxDecoration(
             border: Border(left: BorderSide(color: _blue, width: 3)),
@@ -467,9 +470,9 @@ class _ProgressStrip extends StatelessWidget {
         final data = snapshot.data?.data();
         final hours = (data?['completedHours'] as num?)?.toDouble() ?? 0.0;
         final readiness =
-            ((data?['testReadinessPercent'] as num?)?.toDouble() ?? 0.0)
-                .clamp(0.0, 100.0)
-                .toDouble();
+        ((data?['testReadinessPercent'] as num?)?.toDouble() ?? 0.0)
+            .clamp(0.0, 100.0)
+            .toDouble();
         return InkWell(
           onTap: () => context.push('/progress'),
           borderRadius: BorderRadius.circular(12),
@@ -502,26 +505,26 @@ class _ProgressStrip extends StatelessWidget {
                 else if (!snapshot.hasData)
                   const LinearProgressIndicator(color: _blue)
                 else ...[
-                  Text(
-                    '${hours.toStringAsFixed(1)} hours completed · ${readiness.toStringAsFixed(0)}% test readiness',
-                    style: const TextStyle(color: _muted, fontSize: 12),
-                  ),
-                  const SizedBox(height: 17),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: readiness / 100,
-                      minHeight: 5,
-                      backgroundColor: _line,
-                      valueColor: const AlwaysStoppedAnimation<Color>(_green),
+                    Text(
+                      '${hours.toStringAsFixed(1)} hours completed · ${readiness.toStringAsFixed(0)}% test readiness',
+                      style: const TextStyle(color: _muted, fontSize: 12),
                     ),
-                  ),
-                  const SizedBox(height: 9),
-                  const Text(
-                    'Based on your instructor’s assessment',
-                    style: TextStyle(color: _muted, fontSize: 11),
-                  ),
-                ],
+                    const SizedBox(height: 17),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: readiness / 100,
+                        minHeight: 5,
+                        backgroundColor: _line,
+                        valueColor: const AlwaysStoppedAnimation<Color>(_green),
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    const Text(
+                      'Based on your instructor’s assessment',
+                      style: TextStyle(color: _muted, fontSize: 11),
+                    ),
+                  ],
               ],
             ),
           ),

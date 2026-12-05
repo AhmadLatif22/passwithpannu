@@ -14,6 +14,9 @@ class AppUser {
     this.termsVersion,
     this.invitationStatus,
     this.termsAccepted = false,
+    this.homeAddress,
+    this.homeLat,
+    this.homeLng,
   });
 
   final String uid;
@@ -26,6 +29,14 @@ class AppUser {
   final String? termsVersion;
   final String? invitationStatus;
   final bool termsAccepted;
+
+  /// Saved home address (set by the instructor); the default pickup for lessons.
+  final String? homeAddress;
+  final double? homeLat;
+  final double? homeLng;
+
+  bool get hasHomeAddress =>
+      (homeAddress ?? '').isNotEmpty && homeLat != null && homeLng != null;
 
   String get firstName => fullName.trim().split(RegExp(r'\s+')).first;
 
@@ -43,6 +54,9 @@ class AppUser {
       termsVersion: d['termsVersion'] as String?,
       invitationStatus: d['invitationStatus'] as String?,
       termsAccepted: (d['termsAccepted'] as bool?) ?? false,
+      homeAddress: (d['homeAddress'] as String?)?.trim(),
+      homeLat: (d['homeLatitude'] as num?)?.toDouble(),
+      homeLng: (d['homeLongitude'] as num?)?.toDouble(),
     );
   }
 }

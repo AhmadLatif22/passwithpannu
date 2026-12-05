@@ -1,6 +1,9 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../../availability/domain/slot.dart';
+import '../../availability/presentation/pickup_field.dart';
+
 /// Calls an admin-authorised Firebase callable; never creates Auth users in the app.
 class InviteStudentPage extends StatefulWidget {
   const InviteStudentPage({super.key});
@@ -14,6 +17,7 @@ class _InviteStudentPageState extends State<InviteStudentPage> {
   final email = TextEditingController();
   final phone = TextEditingController();
   String lessonType = 'manual';
+  PickupLocation? home;
   bool busy = false;
 
   @override
@@ -35,6 +39,11 @@ class _InviteStudentPageState extends State<InviteStudentPage> {
         'email': email.text.trim().toLowerCase(),
         'phone': phone.text.trim(),
         'lessonType': lessonType,
+        if (home != null) ...{
+          'homeAddress': home!.address,
+          'homeLatitude': home!.lat,
+          'homeLongitude': home!.lng,
+        },
       });
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -75,7 +84,7 @@ class _InviteStudentPageState extends State<InviteStudentPage> {
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Full name'),
                 validator: (v) =>
-                    (v ?? '').trim().length < 2 ? 'Enter full name' : null,
+                (v ?? '').trim().length < 2 ? 'Enter full name' : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -83,9 +92,9 @@ class _InviteStudentPageState extends State<InviteStudentPage> {
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(labelText: 'Email address'),
                 validator: (v) =>
-                    !RegExp(
-                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                    ).hasMatch((v ?? '').trim())
+                !RegExp(
+                  r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                ).hasMatch((v ?? '').trim())
                     ? 'Enter a valid email'
                     : null,
               ),
@@ -96,6 +105,18 @@ class _InviteStudentPageState extends State<InviteStudentPage> {
                 decoration: const InputDecoration(
                   labelText: 'Phone (optional)',
                 ),
+              ),
+              const SizedBox(height: 12),
+              PickupAutocompleteField(
+                label: 'Home address (optional)',
+                hint: 'Start typing the street or postcode',
+                onSelected: (l) => setState(() => home = l),
+                onCleared: () => setState(() => home = null),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Pre-fills the pickup address when you book this student’s lessons.',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(

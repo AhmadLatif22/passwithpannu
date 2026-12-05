@@ -12,6 +12,7 @@ import { createTravelService } from '../travel/providers';
 import { loadSettings } from '../services/settings';
 import { readSchedule } from '../services/schedule';
 import { notifyAdmins, notifyUser } from '../services/notify';
+import { assertAccountNotDeleting } from '../services/account_deletion_guard';
 import { appError, bool, enumOf, isoDate, latLng, optStr, requireAdmin, requireAuth, str } from './common';
 import { HttpsError } from 'firebase-functions/v2/https';
 
@@ -62,6 +63,7 @@ function parsePlacement(data: unknown): PlacementInput {
 }
 
 async function loadProfile(uid: string): Promise<DocumentData> {
+  await assertAccountNotDeleting(uid);
   const snap = await db.collection('users').doc(uid).get();
   if (!snap.exists || snap.get('isActive') === false) {
     throw appError('failed-precondition', 'profile_missing', 'Your account is not active.');
@@ -104,6 +106,7 @@ async function createBookingCore(opts: {
   const refCode = reference();
 
   await db.runTransaction(async (tx) => {
+    await assertAccountNotDeleting(studentId, tx);
     await tx.get(lockRef(dateKey));
     const sched = await readSchedule(db, tx, dateKey, zone);
     const res = await checkCandidate({ ...ctxBase, now: new Date(), ...sched }, input.start);

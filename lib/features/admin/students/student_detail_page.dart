@@ -1,8 +1,10 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/async_value_view.dart';
@@ -11,13 +13,86 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/lesson_card.dart';
 import '../../auth/domain/app_user.dart';
 import '../../bookings/domain/booking.dart';
+import '../account_deletions/account_deletion_admin_page.dart';
 import '../bookings/create_lesson_dialog.dart';
+import 'home_address_dialog.dart';
 import '../shared/admin_actions.dart';
 import '../shared/admin_providers.dart';
 
 class StudentDetailPage extends ConsumerWidget {
   const StudentDetailPage({super.key, required this.studentId});
   final String studentId;
+
+  /// Delete = permanent. Opens a deletion request, then the existing review
+  /// screen (outstanding lessons, retention) where it is confirmed a second time.
+  /// Backing out of the review withdraws the request so nothing is left pending.
+  Future<void> _deleteStudent(
+      BuildContext context,
+      AppUser s,
+      int upcomingLessons,
+      ) async {
+    void say(String message) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete ${s.fullName}?',
+      message:
+      'This permanently deletes their account, sign-in and lesson history. '
+          'It cannot be undone.'
+          '${upcomingLessons > 0 ? '\n\nThey have $upcomingLessons upcoming lesson${upcomingLessons == 1 ? '' : 's'}: cancel ${upcomingLessons == 1 ? 'it' : 'them'} first, as deletion cannot go ahead until they are resolved.' : ''}'
+          '\n\nOn the next screen you’ll review the details and confirm. '
+          'To simply stop them booking, use Deactivate instead.',
+      confirmLabel: 'Continue to review',
+      cancelLabel: 'Keep student',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+
+    final functions = FirebaseFunctions.instanceFor(region: 'europe-west2');
+    var created = false;
+    try {
+      final res = await functions
+          .httpsCallable('adminRequestAccountDeletion')
+          .call({'uid': s.uid});
+      created = (res.data as Map)['created'] == true;
+    } on FirebaseFunctionsException catch (e) {
+      say(e.message ?? 'Could not start the deletion.');
+      return;
+    } catch (e) {
+      say('Could not start the deletion: $e');
+      return;
+    }
+    if (!context.mounted) return;
+
+    final deleted = await reviewAccountDeletion(
+      context,
+      uid: s.uid,
+      email: s.email,
+      functions: functions,
+    );
+    if (deleted) {
+      say('${s.fullName} has been permanently deleted.');
+      if (context.mounted) context.go('/admin/students');
+      return;
+    }
+    // Backed out (or the review couldn't open): don't leave the student locked
+    // by a half-started request that this tap created.
+    if (created) {
+      try {
+        await functions.httpsCallable('adminCancelAccountDeletion').call({
+          'uid': s.uid,
+        });
+        say('Deletion cancelled. ${s.fullName} was not changed.');
+      } catch (_) {
+        say('Deletion was not completed. It is listed under Account Deletions.');
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,7 +110,7 @@ class StudentDetailPage extends ConsumerWidget {
         title: const Text('Student'),
         leading: BackButton(
           onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/admin/students'),
+          context.canPop() ? context.pop() : context.go('/admin/students'),
         ),
       ),
       body: AsyncValueView<AppUser?>(
@@ -68,6 +143,13 @@ class StudentDetailPage extends ConsumerWidget {
                             icon: Icons.mail_outline,
                           ),
                           InfoRow(
+                            label: 'Home address',
+                            value: s.hasHomeAddress
+                                ? s.homeAddress!
+                                : 'Not saved',
+                            icon: Icons.home_outlined,
+                          ),
+                          InfoRow(
                             label: 'Phone',
                             value: (s.phone ?? '').isEmpty
                                 ? 'Not provided'
@@ -83,7 +165,7 @@ class StudentDetailPage extends ConsumerWidget {
                           InfoRow(
                             label: 'Lessons',
                             value:
-                                '${mine.where((b) => b.status.name == 'completed').length} completed · ${upcoming.length} upcoming',
+                            '${mine.where((b) => b.status.name == 'completed').length} completed · ${upcoming.length} upcoming',
                             icon: Icons.directions_car_outlined,
                           ),
                         ],
@@ -110,6 +192,14 @@ class StudentDetailPage extends ConsumerWidget {
                           ),
                           icon: const Icon(Icons.mail_outline, size: 18),
                           label: const Text('Email'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              showHomeAddressDialog(context, student: s),
+                          icon: const Icon(Icons.home_outlined, size: 18),
+                          label: Text(
+                            s.hasHomeAddress ? 'Edit address' : 'Add address',
+                          ),
                         ),
                         OutlinedButton.icon(
                           onPressed: () =>
@@ -152,6 +242,16 @@ class StudentDetailPage extends ConsumerWidget {
                             size: 18,
                           ),
                           label: Text(s.isActive ? 'Deactivate' : 'Reactivate'),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side: const BorderSide(color: AppColors.error),
+                          ),
+                          onPressed: () =>
+                              _deleteStudent(context, s, upcoming.length),
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text('Delete'),
                         ),
                       ],
                     ),

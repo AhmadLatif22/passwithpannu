@@ -47,6 +47,18 @@ const _dests = [
     '/admin/availability',
   ),
   _Dest('Settings', Icons.settings_outlined, Icons.settings, '/admin/settings'),
+  _Dest(
+    'Account Deletions',
+    Icons.person_remove_outlined,
+    Icons.person_remove,
+    '/admin/account-deletions',
+  ),
+  _Dest(
+    'Announcements',
+    Icons.campaign_outlined,
+    Icons.campaign,
+    '/admin/announcements',
+  ),
 ];
 
 /// Responsive admin chrome: navigation rail on desktop/tablet, bottom bar + "More" on phones.
@@ -79,10 +91,10 @@ class AdminShell extends ConsumerWidget {
       final i = Icon(selected ? d.selectedIcon : d.icon);
       return d.label == 'Requests'
           ? Badge(
-              isLabelVisible: pending > 0,
-              label: Text('$pending'),
-              child: i,
-            )
+        isLabelVisible: pending > 0,
+        label: Text('$pending'),
+        child: i,
+      )
           : i;
     }
 
@@ -173,14 +185,14 @@ class AdminShell extends ConsumerWidget {
     final barIndex = idx < 0
         ? null
         : (idx == 0
-              ? 0
-              : idx == 1
-              ? 1
-              : idx == 2
-              ? 2
-              : idx == 4
-              ? 3
-              : 4);
+        ? 0
+        : idx == 1
+        ? 1
+        : idx == 2
+        ? 2
+        : idx == 4
+        ? 3
+        : 4);
     const barItems = [0, 1, 2, 4];
     return PushBootstrap(
       child: Scaffold(
@@ -198,7 +210,7 @@ class AdminShell extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (final k in [3, 5, 6])
+                      for (final k in [3, 5, 6, 7, 8])
                         ListTile(
                           leading: Icon(_dests[k].icon),
                           title: Text(_dests[k].label),

@@ -22,6 +22,7 @@ class NotificationsPage extends ConsumerWidget {
     'request_rejected' => Icons.cancel_outlined,
     'request_created' => Icons.mark_email_unread_outlined,
     'reminder' => Icons.alarm,
+    'announcement' => Icons.campaign_outlined,
     _ => Icons.event_available_outlined,
   };
 
