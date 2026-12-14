@@ -337,14 +337,20 @@ class _AccountDeletionReviewPageState
     );
     if (!ok || !mounted) return;
     await _resolve(
-          () => FirebaseFirestore.instance
-          .collection('drivingTests')
-          .doc(t['id'].toString())
-          .update({
-        'status': 'cancelled',
-        'cancelledAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      }),
+          () async {
+        final id = t['id'].toString();
+        // Free any manual diary block made for this test (id: test_<testId>).
+        await FirebaseFirestore.instance
+            .collection('availability_blocks')
+            .doc('test_$id')
+            .delete();
+        await FirebaseFirestore.instance.collection('drivingTests').doc(id).update({
+          'status': 'cancelled',
+          'cancelledAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'blockHours': FieldValue.delete(),
+        });
+      },
       'Driving test cancelled',
     );
   }

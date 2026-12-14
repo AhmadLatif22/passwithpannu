@@ -52,7 +52,8 @@ class DiaryPage extends ConsumerWidget {
     final state = ref.watch(diaryControllerProvider);
     final ctrl = ref.read(diaryControllerProvider.notifier);
     final bookings = ref.watch(adminBookingsProvider);
-    final blocks = ref.watch(diaryBlocksProvider);
+    final blocks =
+        ref.watch(blocksProvider).valueOrNull ?? const <AvailabilityBlock>[];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Diary')),
@@ -145,31 +146,23 @@ class _BlockTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Time the instructor blocked is shown in red; driving tests stay neutral.
-    final red = !block.isDrivingTest;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm + 2),
       decoration: BoxDecoration(
-        color: red ? AppColors.error.withValues(alpha: 0.12) : AppColors.surfaceHigh,
+        color: AppColors.error.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(color: red ? AppColors.error : AppColors.outline),
+        border: Border.all(color: AppColors.error),
       ),
       child: Row(
         children: [
-          Icon(
-            block.isDrivingTest ? Icons.flag_outlined : Icons.block,
-            size: 18,
-            color: red ? AppColors.error : AppColors.textMuted,
-          ),
+          const Icon(Icons.block, size: 18, color: AppColors.error),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              block.isDrivingTest
-                  ? '${block.reason}\nPickup and diary blocked ${DateTimeUtils.formatRange(block.start, block.end)}'
-                  : 'Blocked ${DateTimeUtils.formatRange(block.start, block.end)}${block.reason.isEmpty ? '' : ' · ${block.reason}'}',
+              'Blocked ${DateTimeUtils.formatRange(block.start, block.end)}${block.reason.isEmpty ? '' : ' · ${block.reason}'}',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: red ? AppColors.error : null,
-                fontWeight: red ? FontWeight.w600 : null,
+                color: AppColors.error,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -303,29 +296,21 @@ class _WeekView extends StatelessWidget {
                                     margin: const EdgeInsets.only(bottom: 6),
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: b.isDrivingTest
-                                          ? AppColors.surfaceHigh
-                                          : AppColors.error.withValues(
+                                      color: AppColors.error.withValues(
                                         alpha: 0.14,
                                       ),
                                       borderRadius: BorderRadius.circular(
                                         AppRadius.sm,
                                       ),
-                                      border: b.isDrivingTest
-                                          ? null
-                                          : Border.all(color: AppColors.error),
+                                      border: Border.all(
+                                        color: AppColors.error,
+                                      ),
                                     ),
                                     child: Text(
-                                      b.isDrivingTest
-                                          ? b.reason
-                                          : 'Blocked${b.reason.isEmpty ? '' : '\n${b.reason}'}',
+                                      'Blocked${b.reason.isEmpty ? '' : '\n${b.reason}'}',
                                       style: t.bodySmall?.copyWith(
-                                        color: b.isDrivingTest
-                                            ? null
-                                            : AppColors.error,
-                                        fontWeight: b.isDrivingTest
-                                            ? null
-                                            : FontWeight.w600,
+                                        color: AppColors.error,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -439,9 +424,8 @@ class _MonthView extends ConsumerWidget {
                 dayBuilder: (day) {
                   final count = _forDay(all, day).length;
                   final dayBlocks = _blocksForDay(blocks, day);
-                  // Red = time the instructor blocked. A driving test only gets a flag.
-                  final blocked = dayBlocks.any((b) => !b.isDrivingTest);
-                  final hasTest = dayBlocks.any((b) => b.isDrivingTest);
+                  // Red = time the instructor blocked.
+                  final blocked = dayBlocks.isNotEmpty;
                   final isToday = day == today;
                   return InkWell(
                     borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -472,13 +456,6 @@ class _MonthView extends ConsumerWidget {
                                   color: blocked ? AppColors.error : null,
                                 ),
                               ),
-                              const Spacer(),
-                              if (hasTest)
-                                const Icon(
-                                  Icons.flag_outlined,
-                                  size: 13,
-                                  color: AppColors.textMuted,
-                                ),
                             ],
                           ),
                           const Spacer(),
@@ -589,10 +566,6 @@ class _MonthLegend extends StatelessWidget {
               ),
             ),
             'Blocked by instructor',
-          ),
-          item(
-            const Icon(Icons.flag_outlined, size: 14, color: AppColors.textMuted),
-            'Driving test',
           ),
         ],
       ),

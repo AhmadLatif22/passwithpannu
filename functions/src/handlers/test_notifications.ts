@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { REGION } from '../config';
 import { db } from '../firebase';
 import { notifyUser } from '../services/notify';
-import { drivingTestReminder, studentNameFor } from '../services/driving_test';
+import { drivingTestReminder } from '../services/driving_test';
 
 const ZONE = 'Europe/London';
 
@@ -64,12 +64,7 @@ export const notifyDrivingTestSaved = onDocumentWritten(
     const studentId = after.get('studentId') as string | undefined;
     if (!studentId) return;
     const when = testTime.hasSame(now, 'day') ? 'today' : 'tomorrow';
-    const msg = drivingTestReminder({
-      name: await studentNameFor(studentId, after.get('studentName')),
-      testAtMs: start,
-      testCentre: after.get('testCentre'),
-      when,
-    });
+    const msg = drivingTestReminder({ testAtMs: start, when });
     await notifyUser(studentId, { title: msg.title, body: msg.body, type: 'reminder' });
   },
 );

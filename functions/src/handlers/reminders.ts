@@ -3,7 +3,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { DateTime } from 'luxon';
 import { db } from '../firebase';
 import { notifyUser } from '../services/notify';
-import { drivingTestReminder, studentNameFor } from '../services/driving_test';
+import { drivingTestReminder } from '../services/driving_test';
 
 const ZONE = 'Europe/London';
 
@@ -67,12 +67,7 @@ export const sendLessonReminders = onSchedule(
       });
       if (!claimed) continue;
       const studentId = doc.get('studentId') as string;
-      const msg = drivingTestReminder({
-        name: await studentNameFor(studentId, doc.get('studentName')),
-        testAtMs: start,
-        testCentre: doc.get('testCentre'),
-        when: 'tomorrow',
-      });
+      const msg = drivingTestReminder({ testAtMs: start, when: 'tomorrow' });
       await notifyUser(studentId, {
         title: msg.title,
         body: msg.body,

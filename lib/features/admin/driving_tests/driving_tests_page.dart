@@ -6,23 +6,28 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/date_time_utils.dart';
 import '../../../core/widgets/dialogs.dart';
 import '../../auth/domain/app_user.dart';
+import '../../auth/presentation/auth_providers.dart';
 import '../../bookings/domain/booking.dart';
 import '../../bookings/domain/booking_status.dart';
 import '../shared/admin_providers.dart';
 
-/// Pickup is always 1 hour before the test; the diary is blocked for 2.5 hours
-/// starting at pickup (so: test - 1 h  ->  test + 1.5 h).
-/// Keep in sync with functions/src/services/driving_test.ts.
+/// Pickup is always 1 hour before the test (keep in sync with
+/// functions/src/services/driving_test.ts).
 const _pickupLead = Duration(hours: 1);
-const _blockAfterTest = Duration(hours: 1, minutes: 30);
+
+/// Optional manual diary block: starts at pickup (1 hour before the test) and lasts
+/// 3 or 3.5 hours. It is stored as a normal availability block with the id
+/// `test_<testId>`, so it behaves exactly like any other blocked time.
+const _blockChoices = <double>[3.0, 3.5];
+String _blockId(String testId) => 'test_$testId';
+String _hoursLabel(double h) => h == h.roundToDouble() ? '${h.toInt()} hours' : '${h.floor()}½ hours';
 
 /// Driving tests: the instructor records a student's official test (student,
-/// test centre, date and time). Everything else is automatic:
-///  - pickup time = 1 hour before the test,
-///  - the diary is blocked from pickup for 2 h 30 min (no lessons bookable),
-///  - the student is reminded at 6 pm the evening before (or immediately when
-///    the test is saved after that moment: Cloud Function
-///    `notifyDrivingTestSaved`).
+/// test centre, date and time). Automatic: pickup time = 1 hour before the test,
+/// and a short reminder (test time, pickup time, bring the provisional licence) at
+/// 6 pm the evening before, or straight away if saved after that moment
+/// (Cloud Function `notifyDrivingTestSaved`). Blocking the diary is a manual,
+/// optional choice made here.
 ///
 /// The Firestore document stores the Firebase `uid` in `studentId` because the
 /// reminder + account-deletion functions query on it.
@@ -47,6 +52,10 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
 
   DateTime? _testAt; // UTC instant
   bool _saving = false;
+
+  // Optional manual diary block for this test.
+  bool _blockOn = false;
+  double _blockHours = 3.0;
 
   /// Bumped to rebuild the student field (after save, or entering edit).
   int _formKey = 0;
@@ -129,6 +138,88 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
     );
   }
 
+  // ── Manual diary block ──────────────────────────────────────────────────
+
+  DateTime _blockStart(DateTime testAt) => testAt.subtract(_pickupLead);
+  DateTime _blockEnd(DateTime testAt, double hours) =>
+      _blockStart(testAt).add(Duration(minutes: (hours * 60).round()));
+
+  String _blockRange(DateTime testAt, double hours) =>
+      '${DateTimeUtils.formatTime(_blockStart(testAt))} – ${DateTimeUtils.formatTime(_blockEnd(testAt, hours))}';
+
+  /// Creates or moves the block for a test (idempotent: one block per test).
+  Future<void> _writeBlock({
+    required String testId,
+    required DateTime testAt,
+    required double hours,
+    required String name,
+  }) async {
+    final uid = ref.read(currentUidProvider);
+    if (uid == null) throw StateError('Not signed in');
+    await FirebaseFirestore.instance
+        .collection('availability_blocks')
+        .doc(_blockId(testId))
+        .set({
+      'id': _blockId(testId),
+      'startDateTime': Timestamp.fromDate(_blockStart(testAt).toUtc()),
+      'endDateTime': Timestamp.fromDate(_blockEnd(testAt, hours).toUtc()),
+      'reason': 'Driving test · $name',
+      'createdBy': uid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> _deleteBlock(String testId) => FirebaseFirestore.instance
+      .collection('availability_blocks')
+      .doc(_blockId(testId))
+      .delete();
+
+  /// Asks 3 hours or 3½ hours.
+  Future<double?> _askBlockHours() => showDialog<double>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Block the diary'),
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text('Starts 1 hour before the test. How long should it block?'),
+        ),
+        for (final h in _blockChoices)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, h),
+            child: Text(_hoursLabel(h)),
+          ),
+      ],
+    ),
+  );
+
+  /// "Block diary" on a saved test.
+  Future<void> _blockSaved(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    final testAt = (doc.data()['testAt'] as Timestamp?)?.toDate().toUtc();
+    if (testAt == null) return;
+    final hours = await _askBlockHours();
+    if (hours == null || !mounted) return;
+    final name = ((doc.data()['studentName'] as String?) ?? 'Student').trim();
+    try {
+      await _writeBlock(testId: doc.id, testAt: testAt, hours: hours, name: name);
+      await doc.reference.update({'blockHours': hours});
+      if (mounted) _snack('Diary blocked ${_blockRange(testAt, hours)}');
+    } catch (e) {
+      if (mounted) _snack('Could not block the diary: $e');
+    }
+  }
+
+  /// "Unblock" on a saved test.
+  Future<void> _unblockSaved(QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    try {
+      await _deleteBlock(doc.id);
+      await doc.reference.update({'blockHours': FieldValue.delete()});
+      if (mounted) _snack('Diary unblocked');
+    } catch (e) {
+      if (mounted) _snack('Could not unblock the diary: $e');
+    }
+  }
+
   // ── Save (create or update) ─────────────────────────────────────────────
 
   Future<void> _save() async {
@@ -153,11 +244,12 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
       return;
     }
 
-    // Warn (never silently overlap) if existing lessons fall in the blocked time.
-    final blockStart = testAt.subtract(_pickupLead);
-    final blockEnd = testAt.add(_blockAfterTest);
-    final clashes = (ref.read(adminBookingsProvider).valueOrNull ??
-        const <Booking>[])
+    // When blocking, warn (never silently overlap) if lessons already fall in that time.
+    final blockStart = _blockStart(testAt);
+    final blockEnd = _blockEnd(testAt, _blockHours);
+    final clashes = !_blockOn
+        ? const <Booking>[]
+        : (ref.read(adminBookingsProvider).valueOrNull ?? const <Booking>[])
         .where(
           (b) =>
       b.status.occupiesSlot &&
@@ -198,13 +290,25 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
     try {
       final col = FirebaseFirestore.instance.collection('drivingTests');
       if (_isEditing) {
-        await col.doc(_editingId).update({
+        final id = _editingId!;
+        if (_blockOn) {
+          await _writeBlock(
+            testId: id,
+            testAt: testAt,
+            hours: _blockHours,
+            name: _name ?? 'Student',
+          );
+        } else {
+          await _deleteBlock(id);
+        }
+        await col.doc(id).update({
           ...fields,
+          'blockHours': _blockOn ? _blockHours : FieldValue.delete(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
       } else {
         final s = _student!;
-        await col.add({
+        final created = await col.add({
           'studentId': s.uid,
           'studentEmail': s.email,
           'studentName': s.fullName,
@@ -212,6 +316,15 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
           'status': 'scheduled',
           'createdAt': FieldValue.serverTimestamp(),
         });
+        if (_blockOn) {
+          await _writeBlock(
+            testId: created.id,
+            testAt: testAt,
+            hours: _blockHours,
+            name: s.fullName,
+          );
+          await created.update({'blockHours': _blockHours});
+        }
       }
       if (!mounted) return;
       _snack(
@@ -235,6 +348,8 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
     _editingEmail = null;
     _centre.clear();
     _testAt = null;
+    _blockOn = false;
+    _blockHours = 3.0;
     _formKey++;
   });
 
@@ -258,6 +373,9 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
               (match.isEmpty ? null : match.first.email);
       _testAt = (d['testAt'] as Timestamp?)?.toDate().toUtc();
       _centre.text = ((d['testCentre'] as String?) ?? '').trim();
+      final saved = (d['blockHours'] as num?)?.toDouble();
+      _blockOn = saved != null;
+      _blockHours = saved ?? 3.0;
       _formKey++;
     });
     if (_scroll.hasClients) {
@@ -277,18 +395,20 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
       context,
       title: 'Cancel driving test?',
       message:
-      'The test for $name will be removed from upcoming tests, the diary '
-          'time will be freed and no reminder will be sent.',
+      'The test for $name will be removed from upcoming tests, any diary '
+          'block for it will be removed and no reminder will be sent.',
       confirmLabel: 'Cancel test',
       cancelLabel: 'Keep test',
       destructive: true,
     );
     if (!ok || !mounted) return;
     try {
+      await _deleteBlock(doc.id);
       await doc.reference.update({
         'status': 'cancelled',
         'cancelledAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
+        'blockHours': FieldValue.delete(),
       });
       if (!mounted) return;
       if (_editingId == doc.id) _resetForm();
@@ -318,14 +438,6 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'The student is reminded at 6 pm the evening before their '
-                        'test (straight away if you save it after that time). The '
-                        'instructor collects them 1 hour before the test, and the '
-                        'diary is blocked for 2 hours 30 minutes from pickup. All '
-                        'times are UK time.',
-                    style: t.bodyMedium,
-                  ),
                   const SizedBox(height: AppSpacing.md),
 
                   if (_isEditing) ...[
@@ -418,46 +530,54 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
                     ),
                   ),
 
-                  // ── Automatic pickup + diary block (read-only preview) ─
+                  // ── Pickup time (automatic) ───────────────────────────
                   if (testAt != null) ...[
                     const SizedBox(height: 10),
-                    Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.directions_car_outlined, size: 18),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Pickup: ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead))} (1 hour before the test)',
-                                    style: t.bodyMedium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                const Icon(Icons.block, size: 18),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Diary blocked: ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead))} – ${DateTimeUtils.formatTime(testAt.add(_blockAfterTest))}',
-                                    style: t.bodyMedium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                    Row(
+                      children: [
+                        const Icon(Icons.directions_car_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Pickup: ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead))} (1 hour before the test)',
+                            style: t.bodyMedium,
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
+
+                  // ── Manual diary block (optional) ─────────────────────
+                  const SizedBox(height: AppSpacing.sm),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _blockOn,
+                    onChanged: _saving
+                        ? null
+                        : (v) => setState(() => _blockOn = v),
+                    title: const Text('Block my diary for this test'),
+                    subtitle: Text(
+                      testAt == null
+                          ? 'Optional. Starts 1 hour before the test.'
+                          : _blockOn
+                          ? 'Blocks ${_blockRange(testAt, _blockHours)}. Nothing can be booked then.'
+                          : 'Optional. Would block ${_blockRange(testAt, _blockHours)}.',
+                    ),
+                  ),
+                  if (_blockOn)
+                    SegmentedButton<double>(
+                      segments: [
+                        for (final h in _blockChoices)
+                          ButtonSegment<double>(
+                            value: h,
+                            label: Text(_hoursLabel(h)),
+                          ),
+                      ],
+                      selected: {_blockHours},
+                      onSelectionChanged: _saving
+                          ? null
+                          : (v) => setState(() => _blockHours = v.first),
+                    ),
                   const SizedBox(height: AppSpacing.lg),
 
                   FilledButton(
@@ -515,6 +635,8 @@ class _DrivingTestsPageState extends ConsumerState<DrivingTestsPage> {
                               busy: _saving,
                               onEdit: () => _startEdit(d),
                               onCancel: (name) => _cancelTest(d, name),
+                              onBlock: () => _blockSaved(d),
+                              onUnblock: () => _unblockSaved(d),
                             ),
                         ],
                       );
@@ -540,6 +662,8 @@ class _TestCard extends StatelessWidget {
     required this.busy,
     required this.onEdit,
     required this.onCancel,
+    required this.onBlock,
+    required this.onUnblock,
   });
 
   final QueryDocumentSnapshot<Map<String, dynamic>> doc;
@@ -548,6 +672,8 @@ class _TestCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onEdit;
   final ValueChanged<String> onCancel;
+  final VoidCallback onBlock;
+  final VoidCallback onUnblock;
 
   @override
   Widget build(BuildContext context) {
@@ -560,6 +686,7 @@ class _TestCard extends StatelessWidget {
         (d['studentName'] as String?) ??
             (match.isEmpty ? 'Student' : match.first.fullName);
     final centre = ((d['testCentre'] as String?) ?? '').trim();
+    final blockHours = (d['blockHours'] as num?)?.toDouble();
 
     Widget line(IconData icon, String text) => Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -598,13 +725,28 @@ class _TestCard extends StatelessWidget {
             ),
             line(
               Icons.directions_car_outlined,
-              'Pickup ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead))} · diary blocked until ${DateTimeUtils.formatTime(testAt.add(_blockAfterTest))}',
+              'Pickup ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead))}',
             ),
+            if (blockHours != null)
+              line(
+                Icons.block,
+                'Diary blocked ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead))} – ${DateTimeUtils.formatTime(testAt.subtract(_pickupLead).add(Duration(minutes: (blockHours * 60).round())))} (${_hoursLabel(blockHours)})',
+              ),
             const SizedBox(height: 8),
             Wrap(
               alignment: WrapAlignment.end,
               spacing: 4,
               children: [
+                TextButton.icon(
+                  onPressed: busy
+                      ? null
+                      : (blockHours == null ? onBlock : onUnblock),
+                  icon: Icon(
+                    blockHours == null ? Icons.block : Icons.lock_open_outlined,
+                    size: 18,
+                  ),
+                  label: Text(blockHours == null ? 'Block diary' : 'Unblock'),
+                ),
                 TextButton.icon(
                   onPressed: busy ? null : onEdit,
                   icon: const Icon(Icons.edit_outlined, size: 18),

@@ -169,6 +169,11 @@ export const processAccountDeletion = onCall({
     if (hasDelete) await batch.commit();
   }
   await deleteByField('booking_requests', 'studentId', uid);
+  // A manual diary block made from a driving test is stored as availability_blocks/test_<testId>.
+  const testDocs = await db.collection('drivingTests').where('studentId', '==', uid).get();
+  for (const t of testDocs.docs) {
+    await db.collection('availability_blocks').doc(`test_${t.id}`).delete().catch(() => undefined);
+  }
   await deleteByField('drivingTests', 'studentId', uid);
   await deleteByField('bookings', 'studentId', uid);
   await db.recursiveDelete(userRef);
