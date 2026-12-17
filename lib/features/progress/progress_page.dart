@@ -124,6 +124,9 @@ class ProgressPage extends StatelessWidget {
                     Card(
                       child: ExpansionTile(
                         title: Text(group.key),
+                        subtitle: group.key == 'Manoeuvres'
+                            ? const Text('Customised DVSA skills 17–20')
+                            : null,
                         children: [
                           for (final id in group.value)
                             _SkillTile(

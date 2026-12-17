@@ -167,8 +167,12 @@ bool dvsaHasExplanation(String id) =>
 
 String dvsaSkillTitle(String id) {
   final name = dvsaSkills[id]!;
-  if (id == '23') return '$id. $name (optional)';
-  if (dvsaGroups['Manoeuvres']!.contains(id)) return name;
+  // The five custom manoeuvres are numbered within their section, as
+  // requested by the instructor. They replace the original DVSA items 17–20.
+  final manoeuvreIndex = dvsaGroups['Manoeuvres']!.indexOf(id);
+  if (manoeuvreIndex >= 0) {
+    return '${manoeuvreIndex + 1}. $name';
+  }
   return '$id. $name';
 }
 

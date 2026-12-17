@@ -20,7 +20,25 @@ void main() {
     expect(ids.where(dvsaIsRated).length, 22);
     expect(dvsaIsRated('16'), isTrue);
     expect(dvsaHasExplanation('16'), isTrue);
-    expect(dvsaSkillTitle('23'), contains('optional'));
+    expect(dvsaSkillTitle('23'), '23. Motorways');
+    expect(dvsaGroups['Manoeuvres']!.map(dvsaSkillTitle), [
+      '1. Park on the right and reverse',
+      '2. Reverse bay parking',
+      '3. Front bay parking',
+      '4. Parallel parking',
+      '5. Emergency stop',
+    ]);
+    expect(dvsaGroups['Following routes']!.map(dvsaSkillTitle), [
+      '27A. Following road signs',
+      '27B. Following the instructor’s directions',
+      '27C. Following sat nav directions',
+    ]);
+    for (final id in [
+      ...List.generate(16, (index) => '${index + 1}'),
+      ...List.generate(6, (index) => '${index + 21}'),
+    ]) {
+      expect(dvsaSkillTitle(id), '$id. ${dvsaSkills[id]}');
+    }
     expect(dvsaGroups['Manoeuvres']!.map((id) => dvsaSkills[id]), [
       'Park on the right and reverse',
       'Reverse bay parking',
