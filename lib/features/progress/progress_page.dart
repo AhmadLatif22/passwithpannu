@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import 'dvsa_skills.dart';
 
 /// The student's public progress summary. Private instructor notes are never
 /// stored in this document and must be protected by server-side Firestore rules.
@@ -65,18 +66,23 @@ class ProgressPage extends StatelessWidget {
                 .snapshots(),
             builder: (context, lessons) {
               final calculated = lessons.hasData
-                  ? lessons.data!.docs.fold<double>(0, (sum, doc) {
+                  ? lessons.data!.docs.fold<double>(0, (totalHours, doc) {
                       final item = doc.data();
-                      if (item['status'] != 'completed') return sum;
+                      if (item['status'] != 'completed') return totalHours;
                       final start = item['startDateTime'];
                       final end = item['endDateTime'];
-                      if (start is! Timestamp || end is! Timestamp) return sum;
-                      return sum +
+                      if (start is! Timestamp || end is! Timestamp) {
+                        return totalHours;
+                      }
+
+                      return totalHours +
                           end.toDate().difference(start.toDate()).inMinutes /
                               60;
                     })
                   : ((d['completedHours'] as num?)?.toDouble() ?? 0);
+
               final hours = override ?? calculated;
+
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -109,13 +115,97 @@ class ProgressPage extends StatelessWidget {
                   section('Covered in previous lessons', 'covered'),
                   section('Doing well', 'strengths'),
                   section('Areas to improve', 'improvements'),
-                  section('Working on next', 'nextSteps'),
+                  section('Focus for next lesson', 'nextSteps'),
+                  Text(
+                    'DVSA driving skills',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  for (final group in dvsaGroups.entries)
+                    Card(
+                      child: ExpansionTile(
+                        title: Text(group.key),
+                        children: [
+                          for (final id in group.value)
+                            _SkillTile(
+                              id: id,
+                              skill: dvsaSkill(d['dvsaSkills'], id),
+                            ),
+                        ],
+                      ),
+                    ),
+                  Card(
+                    child: ExpansionTile(
+                      title: const Text('What do the levels mean?'),
+                      children: [
+                        for (var i = 1; i <= 5; i++)
+                          ListTile(
+                            title: Text('Level $i: ${dvsaLevels[i]}'),
+                            subtitle: Text(dvsaLevelDescriptions[i - 1]),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SelectableText(dvsaCredit),
+                  ),
                 ],
               );
             },
           );
         },
       ),
+    );
+  }
+}
+
+class _SkillTile extends StatelessWidget {
+  const _SkillTile({required this.id, required this.skill});
+  final int id;
+  final Map<String, dynamic> skill;
+  @override
+  Widget build(BuildContext context) {
+    final dates = dvsaMap(skill['achievedAt']);
+    return ExpansionTile(
+      title: Text('$id. ${dvsaSkills[id - 1]}'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(dvsaLevels[dvsaLevel(skill)]),
+          Text(
+            'Last practised: ${dvsaDate(context, skill['lastPractisedAt'])}',
+          ),
+          Text(
+            'Rating last updated: ${dvsaDate(context, skill['lastUpdatedAt'])}',
+          ),
+        ],
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(dvsaDescriptions[id - 1]),
+              const SizedBox(height: 12),
+              Text(
+                'Dates reached',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (var i = 1; i <= 5; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(dvsaLevels[i])),
+                      Text(dvsaDate(context, dates['$i'])),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

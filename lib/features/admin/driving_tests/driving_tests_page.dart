@@ -8,7 +8,6 @@ import '../../../core/widgets/dialogs.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../bookings/domain/booking.dart';
-import '../../bookings/domain/booking_status.dart';
 import '../shared/admin_providers.dart';
 
 /// Pickup is always 1 hour before the test (keep in sync with
