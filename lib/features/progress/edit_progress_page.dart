@@ -240,6 +240,18 @@ class _EditProgressPageState extends State<EditProgressPage> {
     final rated = dvsaIsRated(id);
     final savedExplanation = dvsaIsExplained(skill);
     final explained = explanationChanges[id] ?? savedExplanation;
+
+    void toggleExplanation(bool? checked) {
+      if (checked == null) return;
+      setState(() {
+        if (checked == savedExplanation) {
+          explanationChanges.remove(id);
+        } else {
+          explanationChanges[id] = checked;
+        }
+      });
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -271,6 +283,19 @@ class _EditProgressPageState extends State<EditProgressPage> {
               }
             }),
           ),
+          if (id == '16')
+            Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: CheckboxListTile(
+                dense: true,
+                title: Text(
+                  'Different types of crossings',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                value: explained,
+                onChanged: toggleExplanation,
+              ),
+            ),
           if (practised.contains(id))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -322,13 +347,9 @@ class _EditProgressPageState extends State<EditProgressPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-        if (dvsaHasExplanation(id))
+        if (!rated && dvsaHasExplanation(id))
           CheckboxListTile(
-            title: Text(
-              id == '16'
-                  ? 'Different types of crossing explained'
-                  : 'Explained to the pupil',
-            ),
+            title: const Text('Explained to the pupil'),
             subtitle: Text(
               explanationChanges.containsKey(id)
                   ? (explained
@@ -337,16 +358,7 @@ class _EditProgressPageState extends State<EditProgressPage> {
                   : dvsaExplanationStatus(context, skill),
             ),
             value: explained,
-            onChanged: (checked) {
-              if (checked == null) return;
-              setState(() {
-                if (checked == savedExplanation) {
-                  explanationChanges.remove(id);
-                } else {
-                  explanationChanges[id] = checked;
-                }
-              });
-            },
+            onChanged: toggleExplanation,
           ),
       ],
     );
