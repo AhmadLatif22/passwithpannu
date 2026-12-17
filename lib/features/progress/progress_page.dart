@@ -161,23 +161,31 @@ class ProgressPage extends StatelessWidget {
 
 class _SkillTile extends StatelessWidget {
   const _SkillTile({required this.id, required this.skill});
-  final int id;
+  final String id;
   final Map<String, dynamic> skill;
   @override
   Widget build(BuildContext context) {
     final dates = dvsaMap(skill['achievedAt']);
     return ExpansionTile(
-      title: Text('$id. ${dvsaSkills[id - 1]}'),
+      title: Text(dvsaSkillTitle(id)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(dvsaLevels[dvsaLevel(skill)]),
-          Text(
-            'Last practised: ${dvsaDate(context, skill['lastPractisedAt'])}',
-          ),
-          Text(
-            'Rating last updated: ${dvsaDate(context, skill['lastUpdatedAt'])}',
-          ),
+          if (dvsaIsRated(id)) ...[
+            Text(dvsaLevels[dvsaLevel(skill)]),
+            Text(
+              'Last practised: ${dvsaDate(context, skill['lastPractisedAt'])}',
+            ),
+            Text(
+              'Rating last updated: ${dvsaDate(context, skill['lastUpdatedAt'])}',
+            ),
+          ],
+          if (dvsaHasExplanation(id))
+            Text(
+              id == '16'
+                  ? 'Crossing types: ${dvsaExplanationStatus(context, skill)}'
+                  : dvsaExplanationStatus(context, skill),
+            ),
         ],
       ),
       children: [
@@ -186,22 +194,32 @@ class _SkillTile extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(dvsaDescriptions[id - 1]),
-              const SizedBox(height: 12),
-              Text(
-                'Dates reached',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              for (var i = 1; i <= 5; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(dvsaLevels[i])),
-                      Text(dvsaDate(context, dates['$i'])),
-                    ],
-                  ),
+              Text(dvsaDescriptions[id]!),
+              if (dvsaCustomGuideDescriptions.containsKey(id)) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Related DVSA guide explanation',
+                  style: Theme.of(context).textTheme.titleSmall,
                 ),
+                Text(dvsaCustomGuideDescriptions[id]!),
+              ],
+              if (dvsaIsRated(id)) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Dates reached',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                for (var i = 1; i <= 5; i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(dvsaLevels[i])),
+                        Text(dvsaDate(context, dates['$i'])),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           ),
         ),

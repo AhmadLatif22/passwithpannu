@@ -26,9 +26,13 @@ class _EditProgressPageState extends State<EditProgressPage> {
   };
   bool saving = false;
   bool loaded = false;
+  bool loading = false;
   Map<String, dynamic> tracker = {};
-  final Set<int> practised = {};
-  final Map<int, int> selectedLevels = {};
+  final Set<String> practised = {};
+  final Map<String, int> selectedLevels = {};
+  final Map<String, bool> explanationChanges = {};
+  final Map<String, String> initialFields = {};
+  bool initialManualHours = false;
   double? automaticHours;
   bool manualHours = false;
   @override
@@ -38,6 +42,8 @@ class _EditProgressPageState extends State<EditProgressPage> {
   }
 
   Future<void> _load() async {
+    if (loading) return;
+    setState(() => loading = true);
     try {
       final base = FirebaseFirestore.instance
           .collection('users')
@@ -104,10 +110,12 @@ class _EditProgressPageState extends State<EditProgressPage> {
 
         fields[k]!.text =
             value?.toString() ?? (k == 'testReadinessPercent' ? '0' : '');
+        initialFields[k] = fields[k]!.text;
       }
 
       setState(() {
         tracker = dvsaMap(d['dvsaSkills']);
+        initialManualHours = manualHours;
         loaded = true;
       });
     } catch (e) {
@@ -116,15 +124,20 @@ class _EditProgressPageState extends State<EditProgressPage> {
           context,
         ).showSnackBar(SnackBar(content: Text('Unable to load progress: $e')));
       }
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> _save() async {
+    if (saving || !loaded) return;
     final hours = double.tryParse(fields['completedHours']!.text);
     final readiness = double.tryParse(fields['testReadinessPercent']!.text);
     if (hours == null ||
+        !hours.isFinite ||
         hours < 0 ||
         readiness == null ||
+        !readiness.isFinite ||
         readiness < 0 ||
         readiness > 100) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -136,7 +149,30 @@ class _EditProgressPageState extends State<EditProgressPage> {
       );
       return;
     }
+    // Capture a stable draft for transaction retries. Preserve summary fields
+    // and private notes when the instructor only changes DVSA entries.
+    final practiceDraft = Set<String>.of(practised);
+    final ratingDraft = Map<String, int>.of(selectedLevels);
+    final explanationDraft = Map<String, bool>.of(explanationChanges);
+    final summaryChanges = <String, dynamic>{
+      if (manualHours != initialManualHours ||
+          (manualHours &&
+              fields['completedHours']!.text != initialFields['completedHours']))
+        ...{
+          'completedHours': manualHours ? hours : (automaticHours ?? hours),
+          'completedHoursOverride': manualHours ? hours : FieldValue.delete(),
+        },
+      if (fields['testReadinessPercent']!.text !=
+          initialFields['testReadinessPercent'])
+        'testReadinessPercent': readiness,
+      for (final k in ['covered', 'strengths', 'improvements', 'nextSteps'])
+        if (fields[k]!.text != initialFields[k]) k: fields[k]!.text.trim(),
+    };
+    final notesChanged =
+        fields['privateNotes']!.text != initialFields['privateNotes'];
+    final notes = fields['privateNotes']!.text.trim();
     setState(() => saving = true);
+    FocusScope.of(context).unfocus();
     try {
       final base = FirebaseFirestore.instance
           .collection('users')
@@ -148,41 +184,37 @@ class _EditProgressPageState extends State<EditProgressPage> {
       ) async {
         final latest = await transaction.get(summary);
         final updatedTracker = dvsaMap(latest.data()?['dvsaSkills']);
-        for (final id in practised) {
-          final skill = dvsaSkill(updatedTracker, id);
-          final level = selectedLevels[id] ?? dvsaLevel(skill);
-          final dates = dvsaMap(skill['achievedAt']);
-          if (level > 0 && !dates.containsKey('$level')) {
-            dates['$level'] = FieldValue.serverTimestamp();
-          }
-          updatedTracker['$id'] = {
-            ...skill,
-            'level': level,
-            'achievedAt': dates,
-            'lastPractisedAt': FieldValue.serverTimestamp(),
-            if (level != dvsaLevel(skill))
-              'lastUpdatedAt': FieldValue.serverTimestamp(),
-          };
+        final changedIds = {...practiceDraft, ...explanationDraft.keys};
+        for (final id in changedIds) {
+          updatedTracker[id] = dvsaApplySkillUpdate(
+            id,
+            dvsaSkill(updatedTracker, id),
+            practised: practiceDraft.contains(id),
+            requestedLevel: ratingDraft[id],
+            explained: explanationDraft[id],
+            timestamp: FieldValue.serverTimestamp(),
+          );
         }
-        transaction.set(summary, {
-          'completedHours': manualHours ? hours : (automaticHours ?? hours),
-          'completedHoursOverride': manualHours ? hours : FieldValue.delete(),
-          'testReadinessPercent': readiness,
-          for (final k in ['covered', 'strengths', 'improvements', 'nextSteps'])
-            k: fields[k]!.text.trim(),
-          'updatedAt': FieldValue.serverTimestamp(),
-          if (practised.isNotEmpty) 'dvsaSkills': updatedTracker,
-        }, SetOptions(merge: true));
-        transaction.set(privateDoc, {
-          'notes': fields['privateNotes']!.text.trim(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        if (summaryChanges.isNotEmpty || changedIds.isNotEmpty) {
+          transaction.set(summary, {
+            ...summaryChanges,
+            'updatedAt': FieldValue.serverTimestamp(),
+            if (changedIds.isNotEmpty) 'dvsaSkills': updatedTracker,
+          }, SetOptions(merge: true));
+        }
+        if (notesChanged) {
+          transaction.set(privateDoc, {
+            'notes': notes,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
       });
       // Reload resolved server timestamps before another edit.
       if (mounted) {
         setState(() {
           practised.clear();
           selectedLevels.clear();
+          explanationChanges.clear();
           loaded = false;
         });
         await _load();
@@ -203,6 +235,123 @@ class _EditProgressPageState extends State<EditProgressPage> {
     }
   }
 
+  Widget _skillEditor(BuildContext context, String id) {
+    final skill = dvsaSkill(tracker, id);
+    final rated = dvsaIsRated(id);
+    final savedExplanation = dvsaIsExplained(skill);
+    final explained = explanationChanges[id] ?? savedExplanation;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (rated) ...[
+          CheckboxListTile(
+            title: Text(dvsaSkillTitle(id)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${practised.contains(id) ? 'Practised this lesson' : 'Tick if practised'} · '
+                  '${dvsaLevels[selectedLevels[id] ?? dvsaLevel(skill)]}',
+                ),
+                Text(
+                  'Last practised: ${dvsaDate(context, skill['lastPractisedAt'])}',
+                ),
+                Text(
+                  'Rating last updated: ${dvsaDate(context, skill['lastUpdatedAt'])}',
+                ),
+              ],
+            ),
+            value: practised.contains(id),
+            onChanged: (checked) => setState(() {
+              if (checked == true) {
+                practised.add(id);
+              } else {
+                practised.remove(id);
+                selectedLevels.remove(id);
+              }
+            }),
+          ),
+          if (practised.contains(id))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButtonFormField<int>(
+                key: ValueKey('rating-$id'),
+                initialValue: selectedLevels[id] ?? dvsaLevel(skill),
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Current level'),
+                items: [
+                  for (var level = 0; level <= 5; level++)
+                    DropdownMenuItem(
+                      value: level,
+                      child: Text(dvsaLevels[level]),
+                    ),
+                ],
+                onChanged: (level) => setState(() {
+                  if (level != null) selectedLevels[id] = level;
+                }),
+              ),
+            ),
+          if (practised.contains(id) &&
+              dvsaMap(skill['achievedAt']).isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Dates reached'),
+                  for (var level = 1; level <= 5; level++)
+                    Row(
+                      children: [
+                        Expanded(child: Text(dvsaLevels[level])),
+                        Text(
+                          dvsaDate(
+                            context,
+                            dvsaMap(skill['achievedAt'])['$level'],
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+        ] else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text(
+              dvsaSkillTitle(id),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+        if (dvsaHasExplanation(id))
+          CheckboxListTile(
+            title: Text(
+              id == '16'
+                  ? 'Different types of crossing explained'
+                  : 'Explained to the pupil',
+            ),
+            subtitle: Text(
+              explanationChanges.containsKey(id)
+                  ? (explained
+                        ? 'Will be recorded when you save'
+                        : 'Will be cleared when you save')
+                  : dvsaExplanationStatus(context, skill),
+            ),
+            value: explained,
+            onChanged: (checked) {
+              if (checked == null) return;
+              setState(() {
+                if (checked == savedExplanation) {
+                  explanationChanges.remove(id);
+                } else {
+                  explanationChanges[id] = checked;
+                }
+              });
+            },
+          ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     for (final c in fields.values) {
@@ -217,8 +366,8 @@ class _EditProgressPageState extends State<EditProgressPage> {
     body: !loaded
         ? Center(
             child: TextButton(
-              onPressed: saving ? null : _load,
-              child: const Text('Load / retry progress'),
+              onPressed: saving || loading ? null : _load,
+              child: Text(loading ? 'Loading progress…' : 'Load / retry progress'),
             ),
           )
         : AbsorbPointer(
@@ -284,7 +433,7 @@ class _EditProgressPageState extends State<EditProgressPage> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const Text(
-                  'Tick only the skills practised. Leave the level unchanged if appropriate.',
+                  'Tick explained items or skills practised, then save. Practice does not require a rating change.',
                 ),
                 for (final group in dvsaGroups.entries)
                   Card(
@@ -292,57 +441,7 @@ class _EditProgressPageState extends State<EditProgressPage> {
                       title: Text(group.key),
                       children: [
                         for (final id in group.value) ...[
-                          CheckboxListTile(
-                            title: Text('$id. ${dvsaSkills[id - 1]}'),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  dvsaLevels[dvsaLevel(dvsaSkill(tracker, id))],
-                                ),
-                                Text(
-                                  'Last practised: ${dvsaDate(context, dvsaSkill(tracker, id)['lastPractisedAt'])}',
-                                ),
-                                Text(
-                                  'Rating last updated: ${dvsaDate(context, dvsaSkill(tracker, id)['lastUpdatedAt'])}',
-                                ),
-                              ],
-                            ),
-                            value: practised.contains(id),
-                            onChanged: (checked) => setState(() {
-                              if (checked == true) {
-                                practised.add(id);
-                              } else {
-                                practised.remove(id);
-                                selectedLevels.remove(id);
-                              }
-                            }),
-                          ),
-                          if (practised.contains(id))
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              child: DropdownButtonFormField<int>(
-                                initialValue:
-                                    selectedLevels[id] ??
-                                    dvsaLevel(dvsaSkill(tracker, id)),
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Current level',
-                                ),
-                                items: [
-                                  for (var level = 0; level <= 5; level++)
-                                    DropdownMenuItem(
-                                      value: level,
-                                      child: Text(dvsaLevels[level]),
-                                    ),
-                                ],
-                                onChanged: (level) => setState(() {
-                                  if (level != null) selectedLevels[id] = level;
-                                }),
-                              ),
-                            ),
+                          _skillEditor(context, id),
                           const Divider(),
                         ],
                       ],
