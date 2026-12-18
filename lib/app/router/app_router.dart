@@ -316,8 +316,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Edit driving progress
           GoRoute(
             path: '/admin/students/:id/progress',
-            builder: (_, state) =>
-                EditProgressPage(studentId: state.pathParameters['id']!),
+            builder: (_, state) => EditProgressPage(
+              key: ValueKey(state.pathParameters['id']!),
+              studentId: state.pathParameters['id']!,
+            ),
           ),
 
           // Student details
