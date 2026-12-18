@@ -159,11 +159,11 @@ const dvsaExplanationOnly = <String>{
   '5',
   '6',
   '7',
+  '16',
   '26',
 };
 bool dvsaIsRated(String id) => !dvsaExplanationOnly.contains(id);
-bool dvsaHasExplanation(String id) =>
-    dvsaExplanationOnly.contains(id) || id == '16';
+bool dvsaHasExplanation(String id) => dvsaExplanationOnly.contains(id);
 
 String dvsaSkillTitle(String id) {
   final name = dvsaSkills[id]!;

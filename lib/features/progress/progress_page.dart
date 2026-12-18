@@ -183,11 +183,7 @@ class _SkillTile extends StatelessWidget {
               'Rating last updated: ${dvsaDate(context, skill['lastUpdatedAt'])}',
             ),
           ],
-          if (id == '16') ...[
-            const SizedBox(height: 4),
-            const Text('Different types of crossings'),
-            Text(dvsaExplanationStatus(context, skill)),
-          ] else if (dvsaHasExplanation(id))
+          if (dvsaHasExplanation(id))
             Text(dvsaExplanationStatus(context, skill)),
         ],
       ),

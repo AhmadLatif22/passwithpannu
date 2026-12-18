@@ -15,10 +15,10 @@ void main() {
     expect(dvsaSkills.keys.toSet(), ids.toSet());
     expect(dvsaDescriptions.keys.toSet(), ids.toSet());
     expect(ids.where((id) => !dvsaIsRated(id)).toSet(),
-        {'1', '2', '3', '4', '5', '6', '7', '26'});
+        {'1', '2', '3', '4', '5', '6', '7', '16', '26'});
     expect(ids.where(dvsaHasExplanation).length, 9);
-    expect(ids.where(dvsaIsRated).length, 22);
-    expect(dvsaIsRated('16'), isTrue);
+    expect(ids.where(dvsaIsRated).length, 21);
+    expect(dvsaIsRated('16'), isFalse);
     expect(dvsaHasExplanation('16'), isTrue);
     expect(dvsaSkillTitle('23'), '23. Motorways');
     expect(dvsaGroups['Manoeuvres']!.map(dvsaSkillTitle), [
@@ -84,35 +84,55 @@ void main() {
     expect(recordedAgain['explainedAt'], third);
   });
 
-  test('pedestrian crossing explanation and rating can be saved independently',
-      () {
+  test('pedestrian crossings is explanation-only and records its date', () {
+    expect(dvsaIsRated('16'), isFalse);
+    expect(dvsaHasExplanation('16'), isTrue);
     final explained = dvsaApplySkillUpdate(
       '16', {},
       practised: false,
       explained: true,
       timestamp: first,
     );
-    expect(dvsaLevel(explained), 0);
-    expect(explained.containsKey('lastPractisedAt'), isFalse);
-    final rated = dvsaApplySkillUpdate(
+    expect(explained, {'explained': true, 'explainedAt': first});
+    final unchanged = dvsaApplySkillUpdate(
       '16', explained,
       practised: true,
       requestedLevel: 3,
+      explained: true,
       timestamp: second,
     );
-    expect(rated['explainedAt'], first);
-    expect(rated['level'], 3);
-    expect(rated['lastPractisedAt'], second);
+    expect(unchanged, explained);
+    expect(unchanged.containsKey('lastPractisedAt'), isFalse);
+    expect(unchanged.containsKey('achievedAt'), isFalse);
     final cleared = dvsaApplySkillUpdate(
-      '16', rated,
+      '16', unchanged,
       practised: false,
       explained: false,
       timestamp: third,
     );
-    expect(cleared['level'], 3);
-    expect(cleared['lastPractisedAt'], second);
-    expect(cleared['explained'], isFalse);
-    expect(cleared['achievedAt'], {'3': second});
+    expect(cleared, {'explained': false, 'explainedAt': null});
+  });
+
+  test('existing pedestrian crossing ratings are retained but not updated', () {
+    final previous = <String, dynamic>{
+      'level': 3,
+      'achievedAt': {'3': first},
+      'lastPractisedAt': first,
+      'lastUpdatedAt': first,
+    };
+    final updated = dvsaApplySkillUpdate(
+      '16', previous,
+      practised: true,
+      requestedLevel: 4,
+      explained: true,
+      timestamp: second,
+    );
+    expect(updated, {
+      ...previous,
+      'explained': true,
+      'explainedAt': second,
+    });
+    expect(dvsaIsRated('16'), isFalse);
   });
 
   test('ratings preserve original dates on practice, advancement and downgrade',

@@ -283,19 +283,6 @@ class _EditProgressPageState extends State<EditProgressPage> {
               }
             }),
           ),
-          if (id == '16')
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: CheckboxListTile(
-                dense: true,
-                title: Text(
-                  'Different types of crossings',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                value: explained,
-                onChanged: toggleExplanation,
-              ),
-            ),
           if (practised.contains(id))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
