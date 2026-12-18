@@ -55,4 +55,5 @@ flutter_launcher_icons:
   image_path: assets/images/pwp_logo.png
   adaptive_icon_background: "#000000"
   adaptive_icon_foreground: assets/images/pwp_logo.png
+  adaptive_icon_foreground_inset: 17
   remove_alpha_ios: true
